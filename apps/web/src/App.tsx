@@ -8,7 +8,7 @@ import { HomePage } from './pages/HomePage';
 import { TripPage } from './pages/TripPage';
 
 const LabPage = React.lazy(() => import('./pages/LabPage'));
-const AboutPage = React.lazy(() => import('./pages/AboutPage'));
+const HowPage = React.lazy(() => import('./pages/HowPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,7 +37,8 @@ export function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/t/:id" element={<TripPage />} />
               <Route path="/lab" element={<LabPage />} />
-              <Route path="/about" element={<AboutPage />} />
+              <Route path="/how" element={<HowPage />} />
+              <Route path="/about" element={<HowPage />} />
               <Route path="*" element={<HomePage />} />
             </Routes>
           </React.Suspense>

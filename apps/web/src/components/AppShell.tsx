@@ -1,9 +1,17 @@
 import * as React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { CloudFog, Moon, Sun } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
+import { fetchMeta } from '../lib/api';
 import { Badge } from './ui';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { data: meta } = useQuery({
+    queryKey: ['meta'],
+    queryFn: fetchMeta,
+    staleTime: 60_000,
+  });
+
   const [dark, setDark] = React.useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('fog_theme');
@@ -57,6 +65,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Badge className="hidden sm:inline-flex border-[hsl(var(--border))] text-muted bg-transparent">
               Simulated feed · Sample timetable
             </Badge>
+            {meta ? (
+              <Badge
+                className={
+                  meta.runtime === 'local'
+                    ? 'border-watch/40 bg-watch/10 text-watch'
+                    : 'border-safe/40 bg-safe/10 text-safe'
+                }
+              >
+                {meta.runtime === 'local' ? 'Local AWS emulation · SAM CLI + LocalStack' : 'Running on AWS'}
+              </Badge>
+            ) : null}
           </div>
 
           <nav className="flex items-center gap-1" aria-label="Main navigation">
@@ -66,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink to="/lab" className={navLinkClass}>
               Scenario Lab
             </NavLink>
-            <NavLink to="/about" className={navLinkClass}>
+            <NavLink to="/how" className={navLinkClass}>
               How it works
             </NavLink>
             <button

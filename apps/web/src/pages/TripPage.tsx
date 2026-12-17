@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, BellRing, RefreshCw, StopCircle, WifiOff } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BellRing, ChevronDown, RefreshCw, StopCircle, WifiOff } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { TripDetailResponse } from '@fog/core';
@@ -8,6 +8,7 @@ import { AlternativesCard } from '../components/AlternativesCard';
 import { EventLog } from '../components/EventLog';
 import { FogTimeline } from '../components/FogTimeline';
 import { FreshnessChips } from '../components/FreshnessChips';
+import { HowItWorksPanel } from '../components/HowItWorksPanel';
 import { ReasonsList } from '../components/ReasonsList';
 import { StatusHero } from '../components/StatusHero';
 import { Button, Card, Skeleton } from '../components/ui';
@@ -25,6 +26,7 @@ export function TripPage() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [bannerAlert, setBannerAlert] = React.useState<string | null>(null);
+  const [howOpen, setHowOpen] = React.useState(false);
   const [offline, setOffline] = React.useState<boolean>(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
 
   React.useEffect(() => {
@@ -240,6 +242,29 @@ export function TripPage() {
       <AlternativesCard alternatives={alternatives} />
 
       <EventLog events={events} />
+
+      <Card className="overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setHowOpen((v) => !v)}
+          aria-expanded={howOpen}
+          className="w-full px-4 sm:px-5 py-3.5 min-h-[44px] flex items-center justify-between gap-3 text-left hover:bg-[hsl(var(--border)/0.25)] transition"
+        >
+          <div>
+            <div className="text-sm font-semibold text-text">How it works &amp; AWS architecture</div>
+            <div className="text-xs text-muted">See which AWS services run live vs. locally emulated</div>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 text-muted transition-transform ${howOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+        {howOpen ? (
+          <div className="border-t border-[hsl(var(--border))] p-4 sm:p-5">
+            <HowItWorksPanel />
+          </div>
+        ) : null}
+      </Card>
     </div>
   );
 }
