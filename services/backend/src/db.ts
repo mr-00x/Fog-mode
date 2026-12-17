@@ -7,7 +7,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import type { Alternative, Assessment, State, TripEvent, TripRecord } from '@fog/core';
+import { FOG_TABLE_SCHEMA, type Alternative, type Assessment, type State, type TripEvent, type TripRecord } from '@fog/core';
 
 export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): { region: string; endpoint?: string } {
   const region = env.AWS_REGION || env.AWS_DEFAULT_REGION || 'ap-south-1';
@@ -45,6 +45,7 @@ export interface TripStore {
 const pkFor = (tripId: string) => `TRIP#${tripId}`;
 const META_SK = 'META';
 const evtSk = (at: number, seq: number) => `EVT#${String(Math.max(0, Math.round(at))).padStart(13, '0')}#${String(seq).padStart(4, '0')}`;
+const { pk: PK_ATTR, sk: SK_ATTR, gsi1Name: GSI1_NAME, gsi1pk: GSI1_PK, gsi1sk: GSI1_SK } = FOG_TABLE_SCHEMA;
 
 interface DynamoTripItem extends TripRecord {
   pk: string;
@@ -83,7 +84,7 @@ export class DynamoTripStore implements TripStore {
       new PutCommand({
         TableName: this.tableName,
         Item: item,
-        ConditionExpression: 'attribute_not_exists(pk)',
+        ConditionExpression: `attribute_not_exists(${PK_ATTR})`,
       }),
     );
   }
@@ -92,7 +93,7 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new GetCommand({
         TableName: this.tableName,
-        Key: { pk: pkFor(tripId), sk: META_SK },
+        Key: { [PK_ATTR]: pkFor(tripId), [SK_ATTR]: META_SK },
       }),
     );
     if (!res.Item) return null;
@@ -103,7 +104,7 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new QueryCommand({
         TableName: this.tableName,
-        KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+        KeyConditionExpression: `${PK_ATTR} = :pk AND begins_with(${SK_ATTR}, :prefix)`,
         ExpressionAttributeValues: {
           ':pk': pkFor(tripId),
           ':prefix': 'EVT#',
@@ -118,8 +119,8 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new QueryCommand({
         TableName: this.tableName,
-        IndexName: 'GSI1',
-        KeyConditionExpression: 'gsi1pk = :active',
+        IndexName: GSI1_NAME,
+        KeyConditionExpression: `${GSI1_PK} = :active`,
         ExpressionAttributeValues: { ':active': 'ACTIVE' },
         Limit: limit,
       }),
@@ -129,7 +130,7 @@ export class DynamoTripStore implements TripStore {
 
   async commitEvaluation(input: CommitEvaluationInput): Promise<'OK' | 'CONFLICT'> {
     const updateExpr = input.close
-      ? 'SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer, #status = :closed REMOVE gsi1pk, gsi1sk'
+      ? `SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer, #status = :closed REMOVE ${GSI1_PK}, ${GSI1_SK}`
       : 'SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer';
 
     const exprValues: Record<string, unknown> = {
