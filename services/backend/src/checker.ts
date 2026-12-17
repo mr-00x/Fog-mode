@@ -23,6 +23,7 @@ export interface EvaluateResult {
   alternatives: Alternative[];
   events: TripEvent[];
   simNow: number;
+  changed: boolean;
   notified: boolean;
   conflict: boolean;
 }
@@ -45,6 +46,7 @@ export async function evaluateTrip(
       alternatives: trip.lastAlternatives,
       events,
       simNow,
+      changed: false,
       notified: false,
       conflict: false,
     };
@@ -97,6 +99,7 @@ export async function evaluateTrip(
       alternatives: latest.lastAlternatives,
       events,
       simNow,
+      changed: false,
       notified: false,
       conflict: true,
     };
@@ -146,9 +149,17 @@ export async function evaluateTrip(
     alternatives,
     events,
     simNow,
+    changed: transition.changed,
     notified: transition.notify || notified,
     conflict: false,
   };
+}
+
+export interface CheckerTickSummary {
+  processed: number;
+  failed: number;
+  transitions: number;
+  notifications: number;
 }
 
 export async function runCheckerTick(
@@ -156,17 +167,19 @@ export async function runCheckerTick(
   provider: TrainProvider = getProvider(),
   notifier: AlertNotifier = getNotifier(),
   realNow: number = Date.now(),
-): Promise<{ processed: number; failed: number }> {
+): Promise<CheckerTickSummary> {
   const trips = await store.listActiveTrips(200);
   let processed = 0;
   let failed = 0;
+  let transitions = 0;
+  let notifications = 0;
 
   for (let i = 0; i < trips.length; i += 20) {
     const chunk = trips.slice(i, i + 20);
     const results = await Promise.allSettled(
       chunk.map(async (trip) => {
         try {
-          await evaluateTrip(store, provider, notifier, trip, realNow);
+          return await evaluateTrip(store, provider, notifier, trip, realNow);
         } catch (err) {
           console.error(JSON.stringify({ tripId: trip.tripId, error: 'checker_trip_failed', message: String(err) }));
           throw err;
@@ -174,14 +187,19 @@ export async function runCheckerTick(
       }),
     );
     for (const r of results) {
-      if (r.status === 'fulfilled') processed++;
-      else failed++;
+      if (r.status === 'fulfilled') {
+        processed++;
+        if (r.value.changed) transitions++;
+        if (r.value.notified) notifications++;
+      } else {
+        failed++;
+      }
     }
   }
 
-  return { processed, failed };
+  return { processed, failed, transitions, notifications };
 }
 
-export const handler = async (): Promise<void> => {
-  await runCheckerTick();
+export const handler = async (_event?: unknown): Promise<CheckerTickSummary> => {
+  return runCheckerTick();
 };
