@@ -9,11 +9,30 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { FOG_TABLE_SCHEMA, type Alternative, type Assessment, type State, type TripEvent, type TripRecord } from '@fog/core';
 
-export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): { region: string; endpoint?: string } {
+export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): {
+  region: string;
+  endpoint?: string;
+  credentials?: { accessKeyId: string; secretAccessKey: string };
+} {
   const region = env.AWS_REGION || env.AWS_DEFAULT_REGION || 'ap-south-1';
+  const isLocal = env.FOG_RUNTIME === 'local';
+
+  if (isLocal) {
+    const endpoint = (env.LOCAL_AWS_ENDPOINT || env.AWS_ENDPOINT_URL || 'http://localstack:4566').trim();
+    return {
+      region,
+      endpoint,
+      credentials: {
+        accessKeyId: 'test',
+        secretAccessKey: 'test',
+      },
+    };
+  }
+
   const endpoint = env.AWS_ENDPOINT_URL?.trim();
   return endpoint ? { region, endpoint } : { region };
 }
+
 
 const ddbClient = new DynamoDBClient(buildAwsClientConfig());
 const docClient = DynamoDBDocumentClient.from(ddbClient, {

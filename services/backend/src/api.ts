@@ -158,6 +158,7 @@ export function createAppHandler(deps: HandlerDeps) {
 
     try {
       if (method === 'GET' && rawPath === '/meta') {
+        console.log("Hit /meta endpoint");
         return json(200, buildMeta(runtime));
       }
 

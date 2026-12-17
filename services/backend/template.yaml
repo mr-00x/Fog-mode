@@ -84,7 +84,7 @@ Resources:
     Properties:
       CodeUri: dist/
       Handler: api.handler
-      Timeout: 10
+      Timeout: 30
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref FogTable
