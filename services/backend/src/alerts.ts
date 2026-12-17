@@ -68,17 +68,21 @@ export function formatAlertMessage(
 }
 
 export class SnsAlertNotifier implements AlertNotifier {
-  constructor(private readonly topicArn: string) {}
+  constructor(
+    private readonly topicArn: string,
+    private readonly client: Pick<SNSClient, 'send'> = snsClient,
+  ) {}
 
-  async subscribeEmail(tripId: string, email: string): Promise<void> {
+  async subscribeEmail(_tripId: string, email: string): Promise<void> {
     if (!this.topicArn) return;
-    await snsClient.send(
+    const normalized = email.trim().toLowerCase();
+    await this.client.send(
       new SubscribeCommand({
         TopicArn: this.topicArn,
         Protocol: 'email',
-        Endpoint: email,
+        Endpoint: normalized,
         Attributes: {
-          FilterPolicy: JSON.stringify({ tripId: [tripId] }),
+          FilterPolicy: JSON.stringify({ email: [normalized] }),
         },
       }),
     );
@@ -92,16 +96,17 @@ export class SnsAlertNotifier implements AlertNotifier {
     alternatives: Alternative[],
   ): Promise<void> {
     if (!this.topicArn || !trip.email) return;
+    const normalized = trip.email.trim().toLowerCase();
     const { subject, body } = formatAlertMessage(trip, from, to, assessment, alternatives);
-    await snsClient.send(
+    await this.client.send(
       new PublishCommand({
         TopicArn: this.topicArn,
         Subject: subject,
         Message: body,
         MessageAttributes: {
-          tripId: {
+          email: {
             DataType: 'String',
-            StringValue: trip.tripId,
+            StringValue: normalized,
           },
         },
       }),
