@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
-import { istToEpoch, type State, type TripRecord } from '@fog/core';
-import { createAppHandler } from './api';
+import { FOG_TABLE_SCHEMA, istToEpoch, type State, type TripRecord } from '@fog/core';
+import { CORS_HEADERS, createAppHandler } from './api';
 import { SnsAlertNotifier, type AlertNotifier } from './alerts';
 import { evaluateTrip, runCheckerTick } from './checker';
-import { MemoryTripStore } from './db';
+import { buildAwsClientConfig, MemoryTripStore } from './db';
 import { simProvider, toLeg } from './provider';
 
 class SpyNotifier implements AlertNotifier {
@@ -289,5 +291,63 @@ describe('SnsAlertNotifier', () => {
     expect(sent[1].input).toMatchObject({
       MessageAttributes: { email: { DataType: 'String', StringValue: 'user@example.com' } },
     });
+  });
+});
+
+describe('Local AWS mode config, runtime, CORS, and schema parity', () => {
+  it('buildAwsClientConfig picks endpoint from AWS_ENDPOINT_URL and defaults region to ap-south-1', () => {
+    expect(buildAwsClientConfig({})).toEqual({ region: 'ap-south-1' });
+    expect(buildAwsClientConfig({ AWS_ENDPOINT_URL: 'http://localstack:4566' })).toEqual({
+      region: 'ap-south-1',
+      endpoint: 'http://localstack:4566',
+    });
+    expect(
+      buildAwsClientConfig({ AWS_REGION: 'us-east-1', AWS_ENDPOINT_URL: 'http://localhost:4566' }),
+    ).toEqual({
+      region: 'us-east-1',
+      endpoint: 'http://localhost:4566',
+    });
+  });
+
+  it('GET /meta returns runtime and CORS headers are present on OPTIONS and error responses', async () => {
+    const store = new MemoryTripStore();
+    const notifier = new SpyNotifier();
+
+    const localApp = createAppHandler({ store, provider: simProvider, notifier, runtime: 'local' });
+    const localMeta = await localApp(makeHttpEvent('GET', '/meta'));
+    expect(localMeta.statusCode).toBe(200);
+    expect(JSON.parse(localMeta.body ?? '{}').runtime).toBe('local');
+    expect(localMeta.headers).toMatchObject(CORS_HEADERS);
+
+    const awsApp = createAppHandler({ store, provider: simProvider, notifier, runtime: 'aws' });
+    const awsMeta = await awsApp(makeHttpEvent('GET', '/meta'));
+    expect(JSON.parse(awsMeta.body ?? '{}').runtime).toBe('aws');
+
+    const opts = await localApp(makeHttpEvent('OPTIONS', '/trips'));
+    expect(opts.statusCode).toBe(204);
+    expect(opts.headers).toMatchObject(CORS_HEADERS);
+
+    const notFound = await localApp(makeHttpEvent('GET', '/trips/does-not-exist'));
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.headers).toMatchObject(CORS_HEADERS);
+
+    const badValidation = await localApp(makeHttpEvent('POST', '/trips', { invalid: true }));
+    expect(badValidation.statusCode).toBe(400);
+    expect(badValidation.headers).toMatchObject(CORS_HEADERS);
+
+    const tooLarge = await localApp(makeHttpEvent('POST', '/trips', 'x'.repeat(9000)));
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.headers).toMatchObject(CORS_HEADERS);
+  });
+
+  it('FOG_TABLE_SCHEMA matches services/backend/template.yaml key and GSI definitions', () => {
+    const templatePath = resolve(__dirname, '../template.yaml');
+    const yaml = readFileSync(templatePath, 'utf8');
+    expect(yaml).toContain(`AttributeName: ${FOG_TABLE_SCHEMA.pk}`);
+    expect(yaml).toContain(`AttributeName: ${FOG_TABLE_SCHEMA.sk}`);
+    expect(yaml).toContain(`IndexName: ${FOG_TABLE_SCHEMA.gsi1Name}`);
+    expect(yaml).toContain(`AttributeName: ${FOG_TABLE_SCHEMA.gsi1pk}`);
+    expect(yaml).toContain(`AttributeName: ${FOG_TABLE_SCHEMA.gsi1sk}`);
+    expect(yaml).toContain(`AttributeName: ${FOG_TABLE_SCHEMA.ttlAttr}`);
   });
 });
