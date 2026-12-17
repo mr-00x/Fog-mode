@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.aws-sam/
+apps/web/.env.production
+.env
+.env.local
+.env.*.local
+*.log
+coverage/
+.DS_Store
+samconfig.toml.bak

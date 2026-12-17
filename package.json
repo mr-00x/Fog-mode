@@ -1,0 +1,30 @@
+{
+  "name": "fog-mode",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "deploy:api": "cd services/backend && sam build && sam deploy",
+    "sync:api-url": "tsx scripts/sync-api-url.ts",
+    "deploy:web": "tsx scripts/deploy-web.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "verify:sam": "cd services/backend && sam validate --lint",
+    "verify": "npm run test && npm run typecheck && npm run build && npm run verify:sam"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
