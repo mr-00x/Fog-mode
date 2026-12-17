@@ -1,0 +1,22 @@
+{
+  "name": "@fog/backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/api.ts src/checker.ts --bundle --platform=node --target=es2022 --outdir=dist --external:@aws-sdk/* --minify"
+  },
+  "dependencies": {
+    "@fog/core": "*",
+    "nanoid": "^5.0.9",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.709.0",
+    "@aws-sdk/client-sns": "^3.709.0",
+    "@aws-sdk/lib-dynamodb": "^3.709.0",
+    "@types/aws-lambda": "^8.10.147",
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.24.2"
+  }
+}
