@@ -8,4 +8,5 @@ apps/web/.env.production
 *.log
 coverage/
 .DS_Store
+.tmp-deploy/
 samconfig.toml.bak
