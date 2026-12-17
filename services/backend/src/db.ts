@@ -9,7 +9,13 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import type { Alternative, Assessment, State, TripEvent, TripRecord } from '@fog/core';
 
-const ddbClient = new DynamoDBClient({});
+export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): { region: string; endpoint?: string } {
+  const region = env.AWS_REGION || env.AWS_DEFAULT_REGION || 'ap-south-1';
+  const endpoint = env.AWS_ENDPOINT_URL?.trim();
+  return endpoint ? { region, endpoint } : { region };
+}
+
+const ddbClient = new DynamoDBClient(buildAwsClientConfig());
 const docClient = DynamoDBDocumentClient.from(ddbClient, {
   marshallOptions: { removeUndefinedValues: true },
 });

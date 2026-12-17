@@ -93,7 +93,10 @@ export interface ScenarioMeta {
   defaultFog: number;
 }
 
+export type FogRuntime = 'aws' | 'local';
+
 export interface MetaResponse {
+  runtime: FogRuntime;
   scenarios: ScenarioMeta[];
   stations: StationMeta[];
   trains: TrainMeta[];

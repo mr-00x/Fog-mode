@@ -12,6 +12,7 @@ Globals:
       Variables:
         TABLE_NAME: !Ref FogTable
         TOPIC_ARN: !Ref AlertTopic
+        FOG_RUNTIME: aws
     Tags:
       project: fog-mode
 

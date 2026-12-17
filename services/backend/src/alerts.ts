@@ -1,7 +1,9 @@
 import { PublishCommand, SNSClient, SubscribeCommand } from '@aws-sdk/client-sns';
 import type { Alternative, Assessment, State, TripRecord } from '@fog/core';
 
-const snsClient = new SNSClient({});
+const snsEndpoint = process.env.AWS_ENDPOINT_URL?.trim();
+const snsRegion = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'ap-south-1';
+const snsClient = new SNSClient(snsEndpoint ? { region: snsRegion, endpoint: snsEndpoint } : { region: snsRegion });
 
 export interface AlertNotifier {
   subscribeEmail(tripId: string, email: string): Promise<void>;

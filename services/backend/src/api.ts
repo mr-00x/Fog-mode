@@ -11,9 +11,16 @@ import {
   virtualNow,
   type ApiErrorBody,
   type Assessment,
+  type FogRuntime,
   type MetaResponse,
   type TripRecord,
 } from '@fog/core';
+
+export const CORS_HEADERS: Record<string, string> = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
+  'access-control-allow-headers': 'content-type',
+};
 import { getNotifier, type AlertNotifier } from './alerts';
 import { evaluateTrip } from './checker';
 import { getStore, type TripStore } from './db';
@@ -65,6 +72,7 @@ function json(statusCode: number, body: unknown): APIGatewayProxyStructuredResul
   return {
     statusCode,
     headers: {
+      ...CORS_HEADERS,
       'content-type': 'application/json; charset=utf-8',
     },
     body: JSON.stringify(body),
@@ -97,12 +105,18 @@ export interface HandlerDeps {
   provider: TrainProvider;
   notifier: AlertNotifier;
   nowFn?: () => number;
+  runtime?: FogRuntime;
 }
 
 type WarmupOrHttpEvent = APIGatewayProxyEventV2 | { warmup?: boolean };
 
-function buildMeta(): MetaResponse {
+function resolveRuntime(): FogRuntime {
+  return process.env.FOG_RUNTIME === 'local' ? 'local' : 'aws';
+}
+
+function buildMeta(runtime: FogRuntime): MetaResponse {
   return {
+    runtime,
     scenarios: listScenarioMeta(),
     stations: STATIONS,
     trains: TRAINS,
@@ -127,23 +141,24 @@ function buildMeta(): MetaResponse {
 
 export function createAppHandler(deps: HandlerDeps) {
   const nowFn = deps.nowFn ?? Date.now;
+  const runtime = deps.runtime ?? resolveRuntime();
 
   return async function handle(event: WarmupOrHttpEvent): Promise<APIGatewayProxyStructuredResultV2> {
     if ('warmup' in event && event.warmup) {
-      return { statusCode: 200, body: 'ok' };
+      return { statusCode: 200, headers: CORS_HEADERS, body: 'ok' };
     }
 
-    const httpEvent = event as APIGatewayProxyEventV2;
-    const method = (httpEvent.requestContext?.http?.method ?? 'GET').toUpperCase();
-    const rawPath = httpEvent.rawPath ?? '/';
+    const httpEvent = event as APIGatewayProxyEventV2 & { httpMethod?: string; path?: string };
+    const method = (httpEvent.requestContext?.http?.method ?? httpEvent.httpMethod ?? 'GET').toUpperCase();
+    const rawPath = httpEvent.rawPath ?? httpEvent.path ?? '/';
 
     if (method === 'OPTIONS') {
-      return { statusCode: 204, body: '' };
+      return { statusCode: 204, headers: CORS_HEADERS, body: '' };
     }
 
     try {
       if (method === 'GET' && rawPath === '/meta') {
-        return json(200, buildMeta());
+        return json(200, buildMeta(runtime));
       }
 
       if (method === 'POST' && rawPath === '/trips') {
@@ -260,7 +275,7 @@ export function createAppHandler(deps: HandlerDeps) {
           if (!closed) {
             return errorJson(404, 'TRIP_NOT_FOUND', `Trip ${tripId} not found`);
           }
-          return { statusCode: 204, body: '' };
+          return { statusCode: 204, headers: CORS_HEADERS, body: '' };
         }
       }
 

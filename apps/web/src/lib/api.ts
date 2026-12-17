@@ -186,6 +186,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export async function fetchMeta(): Promise<MetaResponse> {
   if (USE_LOCAL_MOCK) {
     return {
+      runtime: 'local',
       scenarios: listScenarioMeta(),
       stations: STATIONS,
       trains: TRAINS,
