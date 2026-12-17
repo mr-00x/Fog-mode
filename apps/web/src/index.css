@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 214 44% 97%;
+  --surface: 0 0% 100%;
+  --fog: 215 27% 78%;
+  --fog-alpha: 0.35;
+  --text: 216 48% 11%;
+  --muted: 218 20% 40%;
+  --safe: 161 94% 30%;
+  --watch: 32 95% 37%;
+  --risk: 17 88% 40%;
+  --missed: 0 74% 42%;
+  --accent: 201 96% 32%;
+  --border: 215 25% 86%;
+}
+
+.dark {
+  --bg: 220 49% 8%;
+  --surface: 220 43% 12%;
+  --fog: 215 27% 65%;
+  --fog-alpha: 0.2;
+  --text: 216 45% 94%;
+  --muted: 217 21% 65%;
+  --safe: 158 64% 52%;
+  --watch: 43 96% 56%;
+  --risk: 27 96% 61%;
+  --missed: 0 91% 71%;
+  --accent: 199 95% 74%;
+  --border: 218 30% 21%;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter Variable', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: hsl(var(--bg));
+    color: hsl(var(--text));
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.fog-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.fog-layer {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: var(--fog-alpha);
+  background: radial-gradient(circle, hsl(var(--fog)) 0%, transparent 70%);
+  animation: fog-drift 28s ease-in-out infinite alternate;
+}
+
+.fog-layer-2 {
+  animation-duration: 38s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes fog-drift {
+  0% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(5%, 3%, 0) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fog-layer,
+  .fog-layer-2 {
+    animation: none;
+  }
+}
