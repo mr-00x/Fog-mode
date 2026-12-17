@@ -14,6 +14,7 @@
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "dev:api": "tsx scripts/dev-api.ts",
     "dev:web": "npm run dev --workspace=apps/web",
     "deploy:api": "cd services/backend && sam build && sam deploy",
     "sync:api-url": "tsx scripts/sync-api-url.ts",

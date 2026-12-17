@@ -65,7 +65,9 @@ flowchart LR
 
 ## Running locally
 
-**Prerequisites:** Node 22 (`.nvmrc` is `22`; Node 20+ supported).
+See [HowToRunTheDemo.md](./HowToRunTheDemo.md) for the complete step-by-step walkthrough to run the full local demo (local API + 5s checker + React UI).
+
+**Quick start (Prerequisites: Node 22 / 20+):**
 
 ```bash
 # 1. Install workspace dependencies
@@ -77,9 +79,9 @@ npm test
 # 3. Typecheck all workspaces
 npm run typecheck
 
-# 4. Run the web app in local dev mode
-# (Uses VITE_API_URL if set, or falls back to the built-in @fog/core simulator in dev mode)
-npm run dev:web
+# 4. Run the full local demo (Terminal 1: backend API, Terminal 2: web UI)
+npm run dev:api
+VITE_API_URL=http://127.0.0.1:8787 npm run dev:web
 ```
 
 > **Note:** Production builds (`npm run build`) enforce `VITE_API_URL` so a deployed frontend never ships without an API target. For local production build checks before deploying AWS, pass a URL such as `VITE_API_URL=https://api.example.com npm run build`.
