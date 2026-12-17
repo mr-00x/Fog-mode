@@ -81,7 +81,7 @@ Resources:
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: .
+      CodeUri: dist/
       Handler: api.handler
       Timeout: 10
       Policies:
@@ -130,21 +130,11 @@ Resources:
           Properties:
             Schedule: rate(5 minutes)
             Input: '{"warmup":true}'
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        Minify: true
-        Target: es2022
-        Sourcemap: false
-        EntryPoints:
-          - src/api.ts
-        External:
-          - '@aws-sdk/*'
 
   CheckerFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: .
+      CodeUri: dist/
       Handler: checker.handler
       Timeout: 50
       ReservedConcurrentExecutions: 1
@@ -158,16 +148,6 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: rate(1 minute)
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        Minify: true
-        Target: es2022
-        Sourcemap: false
-        EntryPoints:
-          - src/checker.ts
-        External:
-          - '@aws-sdk/*'
 
 Outputs:
   ApiUrl:

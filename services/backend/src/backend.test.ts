@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { istToEpoch, type State, type TripRecord } from '@fog/core';
 import { createAppHandler } from './api';
-import { type AlertNotifier } from './alerts';
+import { SnsAlertNotifier, type AlertNotifier } from './alerts';
 import { evaluateTrip, runCheckerTick } from './checker';
 import { MemoryTripStore } from './db';
 import { simProvider, toLeg } from './provider';
@@ -228,5 +228,66 @@ describe('checker idempotency & dense-fog replay', () => {
 
     const finalTrip = await store.getTrip(tripId);
     expect(finalTrip?.lastAlternatives.length).toBeGreaterThan(0);
+  });
+});
+
+describe('SnsAlertNotifier', () => {
+  it('filters subscriptions and published alerts by normalized email so one confirmation covers multiple trips', async () => {
+    const sent: Array<{ input: Record<string, unknown> }> = [];
+    const fakeClient = {
+      async send(cmd: unknown) {
+        sent.push(cmd as { input: Record<string, unknown> });
+        return {};
+      },
+    };
+    const notifier = new SnsAlertNotifier('arn:aws:sns:ap-south-1:123456789012:alerts', fakeClient as never);
+
+    await notifier.subscribeEmail('trip-1', ' User@Example.com ');
+
+    const schedA = istToEpoch('2026-12-17', '18:00');
+    const trip: TripRecord = {
+      tripId: 'trip-2',
+      status: 'ACTIVE',
+      legA: { train: '12420', station: 'CNB', schedTime: '2026-12-17T18:00:00+05:30', scheduled: schedA },
+      legB: { train: '22434', station: 'CNB', schedTime: '2026-12-17T18:35:00+05:30', scheduled: schedA + 35 * 60_000 },
+      transferMin: 10,
+      fog: 1.4,
+      scenarioId: 'dense-fog',
+      simStart: schedA - 60 * 60_000,
+      simSpeed: 60,
+      createdAt: schedA - 60 * 60_000,
+      state: 'AT_RISK',
+      improveStreak: 0,
+      lastAssessment: {
+        raw: 'AT_RISK',
+        prob: 0.5,
+        slackMin: 0,
+        sigmaMin: 5,
+        sigmaA: 4,
+        sigmaB: 3,
+        predictedArrival: schedA + 25 * 60_000,
+        predictedDeparture: schedA + 35 * 60_000,
+        qualityA: 'fresh',
+        qualityB: 'fresh',
+        staleMinA: 1,
+        staleMinB: 1,
+        reasons: ['Train 1 expected 25 min late at the transfer station'],
+      },
+      lastAlternatives: [],
+      version: 1,
+      email: 'User@Example.com',
+      ttl: 9999999999,
+    };
+
+    await notifier.publishAlert(trip, 'WATCH', 'AT_RISK', trip.lastAssessment, []);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0].input).toMatchObject({
+      Endpoint: 'user@example.com',
+      Attributes: { FilterPolicy: JSON.stringify({ email: ['user@example.com'] }) },
+    });
+    expect(sent[1].input).toMatchObject({
+      MessageAttributes: { email: { DataType: 'String', StringValue: 'user@example.com' } },
+    });
   });
 });
