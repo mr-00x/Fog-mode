@@ -1,0 +1,84 @@
+TRAIN (winters 2021-22..2024-25): 70,382 pairs | 12,045 runs | 134 trains | 416 chains
+TEST  (winter 2025-26, unseen):   37,523 pairs | 4,814 runs | 137 trains | 459 chains
+
+FITTED GLOBAL PARAMS:  mean = -21.39 + 1.060*x + 0.1186*delta
+  sigma (B)  = exp(0.555) * delta^0.574
+  sigma (B+) = exp(-0.225) * delta^0.609 * (1+x)^0.159
+  local (C): 403 chains, tau=0.474 (sd units), lambda median 0.96 range 0.37-1.00
+
+DELAY PREDICTION ON UNSEEN WINTER 2025-26 (minutes; coverage should equal nominal)
+                                                        bias     MAE    RMSE    CRPS     NLL  cov50  cov80  cov90  width80
+model                                                                                                                     
+A  current engine (fog=1)                              7.787  36.484  57.106  32.248  18.041  0.148  0.272  0.342   23.862
+A' current engine (fog=1.5)                            4.384  36.631  56.254  30.805  10.030  0.201  0.370  0.457   35.792
+B  global fitted                                      -8.849  39.333  55.529  28.123   5.262  0.502  0.804  0.888  120.244
+B+ global fitted, sigma also grows with current delay -8.849  39.333  55.529  27.692   5.223  0.495  0.831  0.906  122.491
+C  B+ with local chain corrections (partial pooling)  -5.490  35.345  50.637  24.900   5.127  0.435  0.771  0.868   96.894
+C2 C, but local only when delta >= 120 min            -4.291  35.258  50.615  24.838   5.102  0.446  0.778  0.875   97.871
+
+CONNECTION PROBABILITY (onward leaves [30, 60, 90, 120, 180] min after scheduled arrival, 10 min transfer; BSS vs climatology base rate 0.64)
+                                                        Brier     BSS
+model                                                                
+A  current engine (fog=1)                              0.1522  0.3637
+A' current engine (fog=1.5)                            0.1446  0.3956
+B  global fitted                                       0.1289  0.4610
+B+ global fitted, sigma also grows with current delay  0.1280  0.4648
+C  B+ with local chain corrections (partial pooling)   0.1154  0.5176
+C2 C, but local only when delta >= 120 min             0.1149  0.5197
+
+STATE-LEVEL OUTCOMES (SAFE >= 0.85, LIKELY_MISSED < 0.25)
+                                                       SAFE calls  missed despite SAFE  LIKELY_MISSED calls  made despite LIKELY_MISSED  misses caught (P<0.6)
+model                                                                                                                                                         
+A  current engine (fog=1)                                  104376                0.122                64972                       0.191                  0.780
+A' current engine (fog=1.5)                                 96230                0.104                65287                       0.190                  0.812
+B  global fitted                                            56746                0.035                56858                       0.140                  0.900
+B+ global fitted, sigma also grows with current delay       58971                0.041                56893                       0.139                  0.898
+C  B+ with local chain corrections (partial pooling)        69380                0.038                58998                       0.129                  0.894
+C2 C, but local only when delta >= 120 min                  70145                0.040                57809                       0.126                  0.889
+
+BY HORIZON
+               n                                                bias                                    cov80                                 CRPS                                   
+model          A       A'        B       B+        C       C2      A     A'      B     B+      C     C2     A    A'     B    B+     C    C2      A     A'      B     B+      C     C2
+delta                                                                                                                                                                                
+120-240   7365.0   7365.0   7365.0   7365.0   7365.0   7365.0  -1.96  -3.73  -3.16  -3.16  -7.79  -7.79  0.26  0.36  0.81  0.83  0.80  0.80  22.40  21.51  19.10  18.91  17.26  17.26
+240-360   6949.0   6949.0   6949.0   6949.0   6949.0   6949.0   0.92  -2.09 -11.90 -11.90 -11.04 -11.04  0.28  0.38  0.83  0.87  0.82  0.82  27.75  26.73  25.25  24.71  23.16  23.16
+30-60     1424.0   1424.0   1424.0   1424.0   1424.0   1424.0 -12.61 -13.06  -0.99  -0.99  -9.90  -0.99  0.27  0.38  0.77  0.76  0.69  0.77  13.82  13.34   9.93   9.93  10.71   9.91
+360-720  16918.0  16918.0  16918.0  16918.0  16918.0  16918.0  22.50  17.22 -12.02 -12.02  -0.25  -0.25  0.29  0.39  0.81  0.84  0.75  0.75  44.21  42.04  39.26  38.64  33.67  33.67
+5-30      1001.0   1001.0   1001.0   1001.0   1001.0   1001.0 -14.56 -14.77  -0.00  -0.00  -8.91  -0.00  0.09  0.17  0.73  0.70  0.73  0.70  13.19  12.54   6.65   6.65   8.36   6.65
+60-120    3866.0   3866.0   3866.0   3866.0   3866.0   3866.0 -12.38 -13.30  -5.51  -5.51 -11.56  -5.51  0.23  0.33  0.77  0.79  0.74  0.80  18.45  17.84  14.01  13.87  13.71  13.84
+
+Fitted mean at short horizons (x = reported delay):
+  x=  0: delta= 10 ->  -20.2  delta= 30 ->  -17.8  delta= 60 ->  -14.3  delta=180 ->   -0.0
+  x= 10: delta= 10 ->   -9.6  delta= 30 ->   -7.2  delta= 60 ->   -3.7  delta=180 ->   10.6
+  x= 30: delta= 10 ->   11.6  delta= 30 ->   14.0  delta= 60 ->   17.5  delta=180 ->   31.8
+  x= 60: delta= 10 ->   43.4  delta= 30 ->   45.8  delta= 60 ->   49.3  delta=180 ->   63.6
+
+RELIABILITY: A  current engine (fog=1)
+          n  predicted  observed
+bin                             
+0     59693      0.006     0.164
+1      3835      0.149     0.489
+2      2945      0.250     0.496
+3      2798      0.350     0.513
+4      2718      0.450     0.528
+5      2908      0.551     0.522
+6      3104      0.649     0.559
+7      3306      0.752     0.603
+8      4168      0.853     0.655
+9    102140      0.996     0.882
+
+RELIABILITY: C2 C, but local only when delta >= 120 min
+         n  predicted  observed
+bin                            
+0    39768      0.018     0.045
+1    12054      0.150     0.268
+2    11770      0.249     0.407
+3    10088      0.348     0.518
+4     9269      0.450     0.603
+5     9368      0.550     0.679
+6     9316      0.650     0.739
+7    10060      0.751     0.796
+8    12601      0.853     0.858
+9    63321      0.983     0.970
+
+wrote 403 chains -> G:/YouKnowWhat/asdfgh/research/results/params_v2.json
