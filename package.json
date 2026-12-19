@@ -22,6 +22,7 @@
     "local:api:node": "tsx scripts/local-api-node.ts",
     "local:checker": "tsx scripts/checker-loop.ts",
     "local:web": "node -e \"require('child_process').spawn('npm', ['run', 'dev', '--workspace=apps/web'], { stdio: 'inherit', shell: true, env: { ...process.env, VITE_API_URL: 'http://localhost:3000' } })\"",
+    "tunnel:web": "node -e \"require('child_process').spawn('npm', ['run', 'dev', '--workspace=apps/web'], { stdio: 'inherit', shell: true, env: { ...process.env, VITE_API_URL: '/api' } })\"",
     "local:smoke": "tsx scripts/smoke.ts http://localhost:3000",
     "local:down": "docker compose down",
     "local:inspect": "node -e \"console.log(['aws --endpoint-url http://localhost:4566 dynamodb scan --table-name FogTable', 'aws --endpoint-url http://localhost:4566 sns list-topics', 'aws --endpoint-url http://localhost:4566 events list-rules'].join('\\n'))\"",
