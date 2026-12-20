@@ -8,6 +8,7 @@
 
 <p>
 <a href="https://main.d1gh11akt625ef.amplifyapp.com/"><img alt="Live demo" src="https://img.shields.io/badge/Live%20demo-open%20the%20app-6c4cf5?style=flat-square"></a>
+<a href="https://youtu.be/MzeeUVemKW4"><img alt="Demo video" src="https://img.shields.io/badge/Demo%20video-watch%20on%20YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white"></a>
 <img alt="AWS" src="https://img.shields.io/badge/AWS-serverless%20%28SAM%29-ff8a4c?style=flat-square&logo=amazonaws&logoColor=white">
 <img alt="Region" src="https://img.shields.io/badge/region-ap--south--1-46c6f2?style=flat-square">
 <img alt="Node" src="https://img.shields.io/badge/Node.js-22-2fcfa0?style=flat-square&logo=nodedotjs&logoColor=white">
