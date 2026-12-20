@@ -6,6 +6,40 @@ import type { TripDetailResponse } from '@fog/core';
 import { fetchMeta } from '../lib/api';
 import { useMode } from '../lib/mode';
 
+/**
+ * Full-screen looping train video behind the glass panels. Muted, inline and
+ * decorative (aria-hidden). Under prefers-reduced-motion it stays paused on a
+ * still frame instead of playing.
+ */
+function BackgroundVideo() {
+  const ref = React.useRef<HTMLVideoElement>(null);
+
+  React.useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => {
+      if (mq.matches) {
+        video.pause();
+        if (video.currentTime < 1) video.currentTime = 6;
+      } else {
+        void video.play().catch(() => {
+          // Autoplay refused (e.g. power saving): the still frame is fine.
+        });
+      }
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+
+  return (
+    <div className="bg-video" aria-hidden="true">
+      <video ref={ref} src="/media/train-bg.mp4" muted loop playsInline preload="auto" tabIndex={-1} />
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: meta } = useQuery({
     queryKey: ['meta'],
@@ -78,9 +112,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative min-h-screen flex flex-col">
+      <BackgroundVideo />
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header className="relative z-10 border-b border-[hsl(var(--border))]">
-        <div className="page-container flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2">
+      <header className="relative sm:sticky top-0 z-20 pt-3">
+        <div className="page-container">
+        <div className="glass rounded-card flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-1.5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-0">
             <Link to="/" className="inline-flex items-center gap-2 min-h-[44px] text-text">
               <CloudFog className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -129,14 +165,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </nav>
         </div>
+        </div>
       </header>
 
       <main id="main-content" tabIndex={-1} className="page-container relative z-10 flex-1 py-8 sm:py-12">{children}</main>
 
-      <footer className="relative z-10 border-t border-[hsl(var(--border))] py-4 px-4 text-center text-xs text-muted">
+      <footer className="relative z-10 page-container pb-4">
+        <p className="glass rounded-card px-4 py-3 text-center text-xs text-muted">
         {isLiveHeader
           ? `Fog Mode · ${engineLabel} · Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.`
           : `Fog Mode · ${engineLabel} · Simulated train telemetry & sample timetable · AWS Winter Hacks 2026`}
+        </p>
       </footer>
     </div>
   );

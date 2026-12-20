@@ -202,7 +202,11 @@ export function TripPage() {
 
   return (
     <div className="space-y-4">
-      {tripQuery.isError && <p role="status" className="text-sm text-watch">Could not update this trip. Showing the last received status. Try Refresh now.</p>}
+      {tripQuery.isError && (
+        <Card role="status" className="p-3.5 text-sm text-watch">
+          Could not update this trip. Showing the last received status. Try Refresh now.
+        </Card>
+      )}
       {offline && (
         <Card className="p-3.5 border-watch/45 bg-watch/15 flex items-center gap-2.5 text-sm text-text">
           <WifiOff className="h-4 w-4 text-watch shrink-0" aria-hidden="true" />
@@ -223,7 +227,7 @@ export function TripPage() {
       )}
 
       {/* Top action bar */}
-      <div className="space-y-1.5">
+      <Card className="px-4 py-2 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/"
@@ -261,7 +265,7 @@ export function TripPage() {
               : 'Updated just now'}
           </p>
         ) : null}
-      </div>
+      </Card>
 
       <StatusHero
         state={trip.state}
@@ -313,7 +317,7 @@ export function TripPage() {
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
+      <Card className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-text">
             {isLive
@@ -326,7 +330,7 @@ export function TripPage() {
           </span>
         </div>
         <span>{isLive ? 'Source: Live trains (beta)' : `Scenario: ${trip.scenarioId}`}</span>
-      </div>
+      </Card>
 
       <FogTimeline
         assessment={assessment}

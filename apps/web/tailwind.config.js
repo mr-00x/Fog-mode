@@ -22,8 +22,8 @@ export default {
         mono: ['ui-monospace', '"Cascadia Mono"', '"SF Mono"', 'Menlo', 'Consolas', 'monospace'],
       },
       borderRadius: {
-        card: '6px',
-        control: '4px',
+        card: '18px',
+        control: '10px',
       },
     },
   },

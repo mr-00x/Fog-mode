@@ -2,7 +2,7 @@ import { Card } from './ui';
 
 export function ReasonsList({ reasons }: { reasons: string[] }) {
   return (
-    <Card className="rounded-none border-x-0 border-b-0 bg-transparent p-4 sm:p-5">
+    <Card className="p-4 sm:p-5">
       <h2 className="text-sm font-semibold text-text mb-2.5">
         Why the engine says this
       </h2>

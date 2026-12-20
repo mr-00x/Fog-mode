@@ -7,7 +7,7 @@ export function EventLog({ events }: { events: TripEvent[] }) {
   const ordered = [...events].reverse();
 
   return (
-    <Card className="rounded-none border-x-0 border-b-0 bg-transparent p-4 sm:p-5">
+    <Card className="p-4 sm:p-5">
       <h2 className="text-sm font-semibold text-text mb-3">
         Alert & state timeline
       </h2>

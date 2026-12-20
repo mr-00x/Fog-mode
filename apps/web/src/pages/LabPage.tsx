@@ -32,6 +32,7 @@ export default function LabPage() {
 
   return (
     <div className="space-y-5">
+      <Card className="p-5 sm:p-6 space-y-4">
       <div className="space-y-1.5">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-text">Scenario Lab</h1>
         <p className="text-[15px] text-muted max-w-2xl leading-relaxed">
@@ -79,6 +80,7 @@ export default function LabPage() {
           Dense fog, 26 min late
         </Button>
       </div>
+      </Card>
 
       <StatusHero state={assessment.raw} assessment={assessment} simNow={BASE_NOW} trainA="12420" trainB="22434" station="CNB" />
 

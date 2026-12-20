@@ -5,9 +5,10 @@ A calm transfer monitor for travellers making decisions on a cold platform. Put 
 
 It should look like a tool someone built for this job, not a template. In practice that means:
 
-- Neutral ink and paper. Colour appears only for status (safe, watch, risk, missed) and for the two trains in the chart.
+- A looping pixel-art train video (`apps/web/public/media/train-bg.mp4`) fills the background. Every panel is transparent icy-blue "liquid glass" over it (see below).
+- Ink text; colour otherwise only for status (safe, watch, risk, missed) and the two trains in the chart.
 - One typeface (Inter) plus system monospace for numbers. No display serif.
-- Small radii (6px cards, 4px controls), no shadows, no gradients except the uncertainty bands, no glow.
+- Rounded glass panels (18px cards, 10px controls). No gradients except the glass sheen and the uncertainty bands.
 - Data as rows with column headers, not cards inside cards or pill badges.
 - No icons in front of headings, no icon-in-a-tinted-square, no slogans. Copy says what the thing does in plain words.
 
@@ -30,6 +31,18 @@ Source of truth: `apps/web/src/index.css`. Values are HSL channels used as `hsl(
 | border | 40 8% 84% | 220 6% 19% | Row rules and card edges |
 | control-border | 220 6% 50% | 220 5% 46% | Input and secondary-button edges, diagram boxes |
 
+Glass tokens (also in `index.css`):
+
+| Token | Light | Dark | Role |
+| --- | --- | --- | --- |
+| glass-tint | 200 85% 94% | 212 60% 13% | Icy blue tint, a gradient from glass-a1 to glass-a2 |
+| glass-a1 / glass-a2 | 0.26 / 0.12 | 0.24 / 0.12 | Tint opacity, top-left to bottom-right |
+| glass-filter | blur 16px, saturate 170%, brightness 1.3 | blur 16px, saturate 160%, brightness 0.6 | Backdrop filter; brightening/darkening is what keeps text readable |
+| glass-rim | 195 100% 97% | 195 90% 85% | Edge, top highlight and sheen colour |
+| scrim / scrim-a | warm white at 0.15 | near-black at 0.3 | Wash over the video |
+
+Text over glass: muted is 220 12% 24% (light) and 220 8% 74% (dark); dark glass adds a faint text shadow. Browsers without `backdrop-filter` get a solid surface instead.
+
 Dark is the default; the user's choice is saved in `localStorage.fog_theme`. Status is never colour-only: every status shows a word, and the main status also has a Lucide icon. Normal text targets 4.5:1 contrast; control edges and focus rings target 3:1.
 
 ## Typography
@@ -42,13 +55,14 @@ Dark is the default; the user's choice is saved in `localStorage.fog_theme`. Sta
 Base rhythm: 4, 8, 12, 16, 24, 32, 48px. Content width capped at 1120px, 16px gutters on mobile and 24px above. Home is one column below 1024px and an intro/form split above it. Form fields pair up at 640px. Avoid fixed heights for text.
 
 ## Components
-- **Card**: opaque surface, 1px border, 6px radius, no shadow or blur. Use it for real groups, never around a single line.
-- **Button**: primary is solid ink; secondary is transparent with a `control-border` edge; ghost has no edge; danger is an outline in the missed colour. 4px radius, minimum 44px tall.
+- **Card**: the `.glass` class (tint, backdrop blur, icy rim, top-left sheen, soft drop shadow) with an 18px radius. Any text that would otherwise sit straight on the video goes in a Card: the home intro, the Lab and How headers, the trip action bar and its meta line.
+- **Background video**: `BackgroundVideo` in `AppShell`. It is fixed, `object-fit: cover`, muted, looped, inline and `aria-hidden`. Under `prefers-reduced-motion` it is paused on a still frame. The file is 11 MB at 1080p; re-encode it smaller before production.
+- **Button**: primary is solid ink; secondary is transparent with a `control-border` edge; ghost has no edge; danger is an outline in the missed colour. 10px radius, minimum 44px tall.
 - **Badge**: 3px radius, tight padding. Use it only where a label must stand apart (for example "Monitoring closed"). Quality labels in tables are coloured words (`QUALITY_META[q].textClass`), not pills.
 - **Status hero**: left status bar, a mono strip with the trains, station and sim clock, the state word with its icon, and a definition list for "Chance it holds" and "Slack".
 - **Alternatives / live alternatives / freshness**: divided rows. On desktop there is a header row (Train, Departs, Wait, Report, Chance); on phones each row wraps to two lines.
 - **Slider**: 4px track, 12x20px ink thumb with an invisible 44x44px hit area; the root is 44px tall.
-- **Header**: CloudFog icon plus the "Fog Mode" wordmark, then one muted line naming the feed, timetable, engine and runtime. The active nav item is underlined.
+- **Header**: a floating glass bar, sticky from 640px up and not sticky on phones because it wraps to three lines there. It holds the CloudFog icon, the "Fog Mode" wordmark, one muted line naming the feed, timetable, engine and runtime, and the nav, whose active item is underlined. The footer is a glass strip.
 - **Charts**: custom SVG only. Train 1 uses the status colour, Train 2 uses `train-b`. Shaded bands are ±1σ. The architecture diagram uses neutral 1px boxes with 4px corners.
 - Keep React 18, TypeScript, Vite, Tailwind, Radix, Lucide, Motion and TanStack Query. No chart libraries. Keep lazy routes and query caching.
 
@@ -58,6 +72,10 @@ Skip link, nav/main landmarks, visible keyboard focus, logical reading order. Sk
 Motion is limited to short status entry transitions. No pulsing dots or decorative fog animation. CSS animations and transitions are off under reduced motion.
 
 ## Validation record
+
+### 20 December 2026: liquid glass + video background
+- `/`, `/lab`, `/how` and a demo trip at 390, 768 and 1440px: no overflow, no text under 12px, all controls at least 44px, video playing.
+- Checked home and trip in both themes at reduced glass opacity. Tests 132 passed, 2 skipped; typecheck clean; build OK (video copied to `dist/media`).
 
 ### 20 December 2026: plain restyle (branch ui-refactor)
 - Checked `/`, `/lab`, `/how` and a demo trip at 390, 768 and 1440px with same-origin iframes: no horizontal overflow, no text under 12px, every button, link and input at least 44px tall.

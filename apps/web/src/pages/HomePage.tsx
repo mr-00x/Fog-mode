@@ -126,7 +126,7 @@ export function HomePage() {
 
   return (
     <div className="home-layout">
-      <section className="home-intro space-y-5">
+      <section className="home-intro glass rounded-card p-6 sm:p-8 space-y-5">
         <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-text leading-tight max-w-xl">
           Will you make your connection?
         </h1>
@@ -186,7 +186,7 @@ export function HomePage() {
                 className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                   dataSource === 'sim'
                     ? 'border-accent bg-accent/15 text-accent'
-                    : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.5)] text-muted hover:text-text'
+                    : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.25)] text-muted hover:text-text'
                 }`}
               >
                 Simulated demo
@@ -198,10 +198,10 @@ export function HomePage() {
                 aria-pressed={dataSource === 'live'}
                 className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                   meta && !liveEnabled
-                    ? 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] text-muted opacity-55 cursor-not-allowed'
+                    ? 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.18)] text-muted opacity-55 cursor-not-allowed'
                     : dataSource === 'live'
                       ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.5)] text-muted hover:text-text'
+                      : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.25)] text-muted hover:text-text'
                 }`}
               >
                 {meta?.liveModeLabel ?? 'Live trains (beta)'}
@@ -228,7 +228,7 @@ export function HomePage() {
                   onChange={(e) => handleStationChange(e.target.value.toUpperCase())}
                   required
                   placeholder="CNB"
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text uppercase focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-3 text-sm text-text uppercase focus:outline-none focus:ring-2 focus:ring-accent/50"
                 />
                 <datalist id="station-codes">
                   {(meta?.stations ?? [{ code: 'CNB', name: 'Kanpur Central', defaultTransferMin: 10 }]).map((s) => (
@@ -244,7 +244,7 @@ export function HomePage() {
                 <select
                   value={station}
                   onChange={(e) => handleStationChange(e.target.value)}
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
                 >
                   {(meta?.stations ?? [{ code: 'CNB', name: 'Kanpur Central', defaultTransferMin: 10 }]).map((s) => (
                     <option key={s.code} value={s.code}>
@@ -263,11 +263,11 @@ export function HomePage() {
                   value={dateStr}
                   onChange={(e) => setDateStr(e.target.value)}
                   required
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
                 />
               </label>
             ) : (
-              <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] px-3 py-2.5 text-xs text-muted flex items-center">
+              <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.18)] px-3 py-2.5 text-xs text-muted flex items-center">
                 Enter the date each train leaves its origin station below.
               </div>
             )}
@@ -385,7 +385,7 @@ export function HomePage() {
                     className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                       active
                         ? 'border-accent bg-accent/15 text-accent'
-                        : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.5)] text-muted hover:text-text'
+                        : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.25)] text-muted hover:text-text'
                     }`}
                   >
                     {p.label}
@@ -424,7 +424,7 @@ export function HomePage() {
                   <select
                     value={scenarioId}
                     onChange={(e) => handleScenarioChange(e.target.value)}
-                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
                   >
                     {(meta?.scenarios ?? [{ id: 'dense-fog', name: 'Dense Fog (Demo)' }]).map((s) => (
                       <option key={s.id} value={s.id}>
@@ -439,7 +439,7 @@ export function HomePage() {
                   <select
                     value={simSpeed}
                     onChange={(e) => setSimSpeed(Number(e.target.value))}
-                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
                   >
                     <option value={60}>60× (1s = 1m)</option>
                     <option value={1}>1× (Real-time)</option>
@@ -460,7 +460,7 @@ export function HomePage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+              className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.3)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
             />
             <span className="block text-xs text-muted">
               Amazon SNS sends a confirmation email first—click confirm to receive alerts. In-app alerts always work.
