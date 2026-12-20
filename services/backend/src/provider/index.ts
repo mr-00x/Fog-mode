@@ -5,7 +5,10 @@ import type { TrainProvider } from './types';
 export * from './types';
 export * from './sim';
 export * from './live';
+export * from './railcore';
+export * from './railcoreBoard';
 
 export function getProvider(): TrainProvider {
-  return process.env.TRAIN_PROVIDER === 'live' ? liveProvider : simProvider;
+  const mode = process.env.FOG_PROVIDER ?? process.env.TRAIN_PROVIDER ?? 'sim';
+  return mode === 'live' ? liveProvider : simProvider;
 }

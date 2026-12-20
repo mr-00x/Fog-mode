@@ -13,6 +13,7 @@ import {
   type RecentTripEntry,
 } from '../lib/api';
 import { todayIstDateInput, toIstIsoString } from '../lib/format';
+import { useMode } from '../lib/mode';
 
 const TRANSFER_PRESETS = [
   { label: 'Same platform · 5m', value: 5 },
@@ -30,6 +31,8 @@ export function HomePage() {
 
   const [station, setStation] = React.useState('CNB');
   const [dateStr, setDateStr] = React.useState(todayIstDateInput);
+  const [originDateA, setOriginDateA] = React.useState(todayIstDateInput);
+  const [originDateB, setOriginDateB] = React.useState(todayIstDateInput);
   const [trainA, setTrainA] = React.useState('12420');
   const [arrTime, setArrTime] = React.useState('18:00');
   const [trainB, setTrainB] = React.useState('22434');
@@ -38,6 +41,7 @@ export function HomePage() {
   const [fog, setFog] = React.useState(1.4);
   const [scenarioId, setScenarioId] = React.useState('dense-fog');
   const [simSpeed, setSimSpeed] = React.useState(60);
+  const { dataSource, setDataSource } = useMode();
   const [email, setEmail] = React.useState('');
   const [recentTrips, setRecentTrips] = React.useState<RecentTripEntry[]>(getRecentTrips);
 
@@ -78,13 +82,39 @@ export function HomePage() {
     if (sc) setFog(sc.defaultFog);
   };
 
+  const liveEnabled = meta?.liveEnabled === true;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (dataSource === 'live') {
+      mutation.mutate({
+        legA: {
+          train: trainA.trim(),
+          station: station.trim().toUpperCase(),
+          schedArrival: toIstIsoString(originDateA, '12:00'),
+          runStartDate: originDateA,
+        },
+        legB: {
+          train: trainB.trim(),
+          station: station.trim().toUpperCase(),
+          schedDeparture: toIstIsoString(originDateB, '12:30'),
+          runStartDate: originDateB,
+        },
+        transferMin,
+        fog,
+        mode: 'live',
+        dataSource: 'live',
+        ...(email.trim() ? { email: email.trim() } : {}),
+      });
+      return;
+    }
     mutation.mutate({
       legA: { train: trainA.trim(), station, schedArrival: toIstIsoString(dateStr, arrTime) },
       legB: { train: trainB.trim(), station, schedDeparture: toIstIsoString(dateStr, depTime) },
       transferMin,
       fog,
+      mode: 'simulated',
+      dataSource: 'sim',
       scenarioId,
       simSpeed,
       ...(email.trim() ? { email: email.trim() } : {}),
@@ -101,7 +131,9 @@ export function HomePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge className="border-accent/35 bg-accent/10 text-accent">
             <CloudFog className="h-3.5 w-3.5" aria-hidden="true" />
-            {meta?.notice ?? 'Simulated feed · Sample timetable'}
+            {dataSource === 'live'
+              ? 'Live trains (beta) · Engine v2 (fitted) · unofficial data'
+              : `${meta?.notice ?? 'Simulated feed · Sample timetable'} · Engine v1 (handpicked)`}
           </Badge>
         </div>
 
@@ -153,32 +185,100 @@ export function HomePage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-muted">Transfer station</span>
-              <select
-                value={station}
-                onChange={(e) => handleStationChange(e.target.value)}
-                className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+          {/* Data source toggle — always visible; default is Simulated demo */}
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-muted">Data source</span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setDataSource('sim')}
+                className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
+                  dataSource === 'sim'
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.5)] text-muted hover:text-text'
+                }`}
               >
-                {(meta?.stations ?? [{ code: 'CNB', name: 'Kanpur Central', defaultTransferMin: 10 }]).map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.code} — {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Simulated demo
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(meta && !liveEnabled)}
+                onClick={() => setDataSource('live')}
+                className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
+                  meta && !liveEnabled
+                    ? 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] text-muted opacity-55 cursor-not-allowed'
+                    : dataSource === 'live'
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.5)] text-muted hover:text-text'
+                }`}
+              >
+                {meta?.liveModeLabel ?? 'Live trains (beta)'}
+              </button>
+            </div>
+            {meta && !liveEnabled ? (
+              <p className="text-[11px] text-muted">
+                Live feed needs a RailCore key on the server
+              </p>
+            ) : dataSource === 'live' ? (
+              <p className="text-[11px] text-muted">
+                Uses RailCore live status and fitted model v2. Never silently falls back to simulated data if unavailable.
+              </p>
+            ) : null}
+          </div>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-muted">Journey date (IST)</span>
-              <input
-                type="date"
-                value={dateStr}
-                onChange={(e) => setDateStr(e.target.value)}
-                required
-                className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
-              />
-            </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {dataSource === 'live' ? (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted">Transfer station code</span>
+                <input
+                  list="station-codes"
+                  value={station}
+                  onChange={(e) => handleStationChange(e.target.value.toUpperCase())}
+                  required
+                  placeholder="CNB"
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text uppercase focus:outline-none focus:ring-2 focus:ring-accent/50"
+                />
+                <datalist id="station-codes">
+                  {(meta?.stations ?? [{ code: 'CNB', name: 'Kanpur Central', defaultTransferMin: 10 }]).map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                </datalist>
+              </label>
+            ) : (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted">Transfer station</span>
+                <select
+                  value={station}
+                  onChange={(e) => handleStationChange(e.target.value)}
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                >
+                  {(meta?.stations ?? [{ code: 'CNB', name: 'Kanpur Central', defaultTransferMin: 10 }]).map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.code} — {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {dataSource === 'sim' ? (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted">Journey date (IST)</span>
+                <input
+                  type="date"
+                  value={dateStr}
+                  onChange={(e) => setDateStr(e.target.value)}
+                  required
+                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                />
+              </label>
+            ) : (
+              <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] px-3 py-2.5 text-xs text-muted flex items-center">
+                Enter the date each train leaves its origin station below.
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -203,16 +303,29 @@ export function HomePage() {
                   ))}
                 </datalist>
               </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted">Scheduled arrival (IST)</span>
-                <input
-                  type="time"
-                  value={arrTime}
-                  onChange={(e) => setArrTime(e.target.value)}
-                  required
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
-                />
-              </label>
+              {dataSource === 'live' ? (
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted">Date train leaves its origin (IST)</span>
+                  <input
+                    type="date"
+                    value={originDateA}
+                    onChange={(e) => setOriginDateA(e.target.value)}
+                    required
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  />
+                </label>
+              ) : (
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted">Scheduled arrival (IST)</span>
+                  <input
+                    type="time"
+                    value={arrTime}
+                    onChange={(e) => setArrTime(e.target.value)}
+                    required
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  />
+                </label>
+              )}
             </div>
 
             <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] p-3.5 space-y-3">
@@ -236,16 +349,29 @@ export function HomePage() {
                   ))}
                 </datalist>
               </label>
-              <label className="block space-y-1">
-                <span className="text-xs text-muted">Scheduled departure (IST)</span>
-                <input
-                  type="time"
-                  value={depTime}
-                  onChange={(e) => setDepTime(e.target.value)}
-                  required
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
-                />
-              </label>
+              {dataSource === 'live' ? (
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted">Date train leaves its origin (IST)</span>
+                  <input
+                    type="date"
+                    value={originDateB}
+                    onChange={(e) => setOriginDateB(e.target.value)}
+                    required
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  />
+                </label>
+              ) : (
+                <label className="block space-y-1">
+                  <span className="text-xs text-muted">Scheduled departure (IST)</span>
+                  <input
+                    type="time"
+                    value={depTime}
+                    onChange={(e) => setDepTime(e.target.value)}
+                    required
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-surface px-3 text-sm text-text tabular-nums focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  />
+                </label>
+              )}
             </div>
           </div>
 
@@ -276,57 +402,59 @@ export function HomePage() {
             </div>
           </div>
 
-          {/* Fog density & scenario */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-muted">Fog density multiplier</span>
-                <span className="font-semibold text-text tabular-nums">{fog.toFixed(1)}×</span>
+          {/* Fog density & scenario — hidden in Live mode */}
+          {dataSource === 'sim' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-muted">Fog density multiplier</span>
+                  <span className="font-semibold text-text tabular-nums">{fog.toFixed(1)}×</span>
+                </div>
+                <Slider
+                  min={0.5}
+                  max={2}
+                  step={0.1}
+                  value={[fog]}
+                  onValueChange={([v]) => setFog(v)}
+                  aria-label="Fog density multiplier"
+                />
+                <div className="flex justify-between text-[11px] text-muted">
+                  <span>0.5× Clear</span>
+                  <span>1.0× Normal</span>
+                  <span>2.0× Severe fog</span>
+                </div>
               </div>
-              <Slider
-                min={0.5}
-                max={2}
-                step={0.1}
-                value={[fog]}
-                onValueChange={([v]) => setFog(v)}
-                aria-label="Fog density multiplier"
-              />
-              <div className="flex justify-between text-[11px] text-muted">
-                <span>0.5× Clear</span>
-                <span>1.0× Normal</span>
-                <span>2.0× Severe fog</span>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-muted">Simulator scenario</span>
+                  <select
+                    value={scenarioId}
+                    onChange={(e) => handleScenarioChange(e.target.value)}
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  >
+                    {(meta?.scenarios ?? [{ id: 'dense-fog', name: 'Dense Fog (Demo)' }]).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-muted">Clock speed</span>
+                  <select
+                    value={simSpeed}
+                    onChange={(e) => setSimSpeed(Number(e.target.value))}
+                    className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
+                  >
+                    <option value={60}>60× (1s = 1m)</option>
+                    <option value={1}>1× (Real-time)</option>
+                  </select>
+                </label>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted">Simulator scenario</span>
-                <select
-                  value={scenarioId}
-                  onChange={(e) => handleScenarioChange(e.target.value)}
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
-                >
-                  {(meta?.scenarios ?? [{ id: 'dense-fog', name: 'Dense Fog (Demo)' }]).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted">Clock speed</span>
-                <select
-                  value={simSpeed}
-                  onChange={(e) => setSimSpeed(Number(e.target.value))}
-                  className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-2.5 text-xs text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
-                >
-                  <option value={60}>60× (1s = 1m)</option>
-                  <option value={1}>1× (Real-time)</option>
-                </select>
-              </label>
-            </div>
-          </div>
+          ) : null}
 
           {/* Optional email */}
           <label className="block space-y-1.5">
@@ -350,6 +478,11 @@ export function HomePage() {
             {mutation.isPending ? 'Creating watcher…' : 'Start watching connection'}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
+          {dataSource === 'live' && (
+            <p className="text-[11px] text-muted pt-1">
+              Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.
+            </p>
+          )}
         </form>
       </Card>
 

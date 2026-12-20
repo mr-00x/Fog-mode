@@ -7,7 +7,18 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { FOG_TABLE_SCHEMA, type Alternative, type Assessment, type State, type TripEvent, type TripRecord } from '@fog/core';
+import {
+  FOG_TABLE_SCHEMA,
+  type Alternative,
+  type Assessment,
+  type LegDebugSummary,
+  type LegSourceInfo,
+  type LiveAlternative,
+  type LiveLegRecord,
+  type State,
+  type TripEvent,
+  type TripRecord,
+} from '@fog/core';
 
 export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): {
   region: string;
@@ -50,6 +61,15 @@ export interface CommitEvaluationInput {
   event?: TripEvent;
   eventSeq: number;
   ttl: number;
+  lastLiveRecordA?: LiveLegRecord;
+  lastLiveRecordB?: LiveLegRecord;
+  lastSourceA?: LegSourceInfo;
+  lastSourceB?: LegSourceInfo;
+  lastDebugA?: LegDebugSummary;
+  lastDebugB?: LegDebugSummary;
+  lastLiveRefreshAt?: number;
+  liveAlternatives?: LiveAlternative[];
+  liveAlternativesNote?: string;
 }
 
 export interface TripStore {
@@ -148,9 +168,27 @@ export class DynamoTripStore implements TripStore {
   }
 
   async commitEvaluation(input: CommitEvaluationInput): Promise<'OK' | 'CONFLICT'> {
+    const setParts = [
+      '#state = :state',
+      'improveStreak = :streak',
+      'lastAssessment = :asmt',
+      'lastAlternatives = :alts',
+      'version = :nextVer',
+    ];
+    if (input.close) setParts.push('#status = :closed');
+    if (input.lastLiveRecordA !== undefined) setParts.push('lastLiveRecordA = :lrA');
+    if (input.lastLiveRecordB !== undefined) setParts.push('lastLiveRecordB = :lrB');
+    if (input.lastSourceA !== undefined) setParts.push('lastSourceA = :srcA');
+    if (input.lastSourceB !== undefined) setParts.push('lastSourceB = :srcB');
+    if (input.lastDebugA !== undefined) setParts.push('lastDebugA = :dbgA');
+    if (input.lastDebugB !== undefined) setParts.push('lastDebugB = :dbgB');
+    if (input.lastLiveRefreshAt !== undefined) setParts.push('lastLiveRefreshAt = :lrAt');
+    if (input.liveAlternatives !== undefined) setParts.push('liveAlternatives = :liveAlts');
+    if (input.liveAlternativesNote !== undefined) setParts.push('liveAlternativesNote = :liveAltsNote');
+
     const updateExpr = input.close
-      ? `SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer, #status = :closed REMOVE ${GSI1_PK}, ${GSI1_SK}`
-      : 'SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer';
+      ? `SET ${setParts.join(', ')} REMOVE ${GSI1_PK}, ${GSI1_SK}`
+      : `SET ${setParts.join(', ')}`;
 
     const exprValues: Record<string, unknown> = {
       ':state': input.nextState,
@@ -160,6 +198,15 @@ export class DynamoTripStore implements TripStore {
       ':nextVer': input.expectedVersion + 1,
       ':expectedVer': input.expectedVersion,
       ...(input.close ? { ':closed': 'CLOSED' } : {}),
+      ...(input.lastLiveRecordA !== undefined ? { ':lrA': input.lastLiveRecordA } : {}),
+      ...(input.lastLiveRecordB !== undefined ? { ':lrB': input.lastLiveRecordB } : {}),
+      ...(input.lastSourceA !== undefined ? { ':srcA': input.lastSourceA } : {}),
+      ...(input.lastSourceB !== undefined ? { ':srcB': input.lastSourceB } : {}),
+      ...(input.lastDebugA !== undefined ? { ':dbgA': input.lastDebugA } : {}),
+      ...(input.lastDebugB !== undefined ? { ':dbgB': input.lastDebugB } : {}),
+      ...(input.lastLiveRefreshAt !== undefined ? { ':lrAt': input.lastLiveRefreshAt } : {}),
+      ...(input.liveAlternatives !== undefined ? { ':liveAlts': input.liveAlternatives } : {}),
+      ...(input.liveAlternativesNote !== undefined ? { ':liveAltsNote': input.liveAlternativesNote } : {}),
     };
 
     const exprNames: Record<string, string> = {
@@ -278,6 +325,15 @@ export class MemoryTripStore implements TripStore {
       lastAlternatives: structuredClone(input.lastAlternatives),
       version: input.expectedVersion + 1,
       status: input.close ? 'CLOSED' : current.status,
+      ...(input.lastLiveRecordA !== undefined ? { lastLiveRecordA: structuredClone(input.lastLiveRecordA) } : {}),
+      ...(input.lastLiveRecordB !== undefined ? { lastLiveRecordB: structuredClone(input.lastLiveRecordB) } : {}),
+      ...(input.lastSourceA !== undefined ? { lastSourceA: structuredClone(input.lastSourceA) } : {}),
+      ...(input.lastSourceB !== undefined ? { lastSourceB: structuredClone(input.lastSourceB) } : {}),
+      ...(input.lastDebugA !== undefined ? { lastDebugA: structuredClone(input.lastDebugA) } : {}),
+      ...(input.lastDebugB !== undefined ? { lastDebugB: structuredClone(input.lastDebugB) } : {}),
+      ...(input.lastLiveRefreshAt !== undefined ? { lastLiveRefreshAt: input.lastLiveRefreshAt } : {}),
+      ...(input.liveAlternatives !== undefined ? { liveAlternatives: structuredClone(input.liveAlternatives) } : {}),
+      ...(input.liveAlternativesNote !== undefined ? { liveAlternativesNote: input.liveAlternativesNote } : {}),
     };
     this.trips.set(input.tripId, updated);
     if (input.event) {

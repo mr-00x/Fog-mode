@@ -13,6 +13,7 @@ interface StatusHeroProps {
   trainA?: string;
   trainB?: string;
   station?: string;
+  isLive?: boolean;
 }
 
 export function StatusHero({
@@ -24,11 +25,13 @@ export function StatusHero({
   trainA,
   trainB,
   station,
+  isLive,
 }: StatusHeroProps) {
   const reduced = useReducedMotion();
   const meta = STATUS_META[state];
   const pct = Math.round(assessment.prob * 100);
   const slackRounded = Math.round(assessment.slackMin);
+  const implausibleSlack = Boolean(isLive) && (assessment.slackMin > 720 || assessment.slackMin < -120);
 
   return (
     <motion.div
@@ -51,8 +54,8 @@ export function StatusHero({
             ) : null}
           </div>
           <div className="flex items-center gap-2 text-xs text-muted tabular-nums">
-            <span>Sim time {formatIstTime(simNow)} IST</span>
-            {simSpeed ? <span className="opacity-70">({simSpeed}×)</span> : null}
+            <span>{isLive ? `Live time ${formatIstTime(simNow)} IST` : `Sim time ${formatIstTime(simNow)} IST`}</span>
+            {!isLive && simSpeed ? <span className="opacity-70">({simSpeed}×)</span> : null}
           </div>
         </div>
 
@@ -62,20 +65,29 @@ export function StatusHero({
               <span className={`inline-flex h-10 w-10 items-center justify-center rounded-control ${meta.bgClass}`}>
                 <StatusIcon state={state} className="h-6 w-6" />
               </span>
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">{meta.label}</h1>
+              <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
+                {implausibleSlack ? 'Check dates' : meta.label}
+              </h1>
             </div>
             <p className="text-sm sm:text-base text-text/90 max-w-xl leading-relaxed">
-              {summarizeStatus(state, assessment)}
+              {implausibleSlack
+                ? "These trains don't look like a connection on the same day. Check the train numbers and the date."
+                : summarizeStatus(state, assessment)}
             </p>
           </div>
 
-          <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1 rounded-control bg-[hsl(var(--border)/0.25)] px-4 py-3 shrink-0">
-            <span className={`text-sm font-semibold ${meta.colorClass}`}>{meta.bandLabel}</span>
-            <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-text">{pct}%</span>
-            <span className="text-xs text-muted tabular-nums">
-              {slackRounded >= 0 ? `+${slackRounded} min slack` : `${slackRounded} min slack`}
-            </span>
-          </div>
+          {!implausibleSlack ? (
+            <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1 rounded-control bg-[hsl(var(--border)/0.25)] px-4 py-3 shrink-0">
+              <span className={`text-sm font-semibold ${meta.colorClass}`}>{meta.bandLabel}</span>
+              <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-text">{pct}%</span>
+              {isLive ? (
+                <span className="text-[11px] font-medium text-muted uppercase tracking-wider">estimate</span>
+              ) : null}
+              <span className="text-xs text-muted tabular-nums">
+                {slackRounded >= 0 ? `+${slackRounded} min slack` : `${slackRounded} min slack`}
+              </span>
+            </div>
+          ) : null}
         </div>
       </Card>
     </motion.div>
