@@ -6,7 +6,8 @@
  * the caller gets the same envelope (RouterResponse): `data` always has the LiveObservation shape, and
  * `attempts` says what each source did.
  *
- * Guide: LIVE_DATA_ROUTER.md. Not wired into the checker or the deployed API (needs approval, AGENTS.md).
+ * Guide: LIVE_DATA_ROUTER.md. Served locally at /dev/live and in AWS at GET /live/{train} (provider/awsLive.ts).
+ * Not wired into the checker: trips still use the simulator.
  */
 import { fetchRailCoreLive, railCoreToObservation, type RCLive } from './railcore';
 import { fetchRailRadarLive, railRadarToObservation, type LiveObservation, type RRLive, type Side } from './railradar';
@@ -44,9 +45,23 @@ export interface RouterResponse {
   error?: { code: 'BAD_REQUEST' | 'NOT_FOUND' | 'ALL_SOURCES_FAILED'; message: string };
 }
 
-interface Fetched {
+export interface Fetched {
   raw: unknown;
   quota?: Record<string, number | undefined>;
+}
+
+/**
+ * Optional store shared by every router instance (e.g. DynamoDB, so all Lambda containers share one cache,
+ * one cooldown list and one daily call budget). Used for live sources only. Any error it throws is logged and
+ * ignored: the router then behaves as if there were no shared store.
+ */
+export interface SharedStore {
+  getCache(key: string): Promise<{ at: number; value: Fetched } | undefined>;
+  putCache(key: string, entry: { at: number; value: Fetched }): Promise<void>;
+  getCooldown(name: SourceName): Promise<{ until: number; reason: string } | undefined>;
+  putCooldown(name: SourceName, entry: { until: number; reason: string }): Promise<void>;
+  /** Count one upstream call; false = the daily cap is reached, do not call. */
+  takeCall(name: SourceName): Promise<boolean>;
 }
 
 export interface LiveSource {
@@ -108,6 +123,17 @@ export interface RouterOptions {
   errorCooldownMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Shared cache, cooldowns and daily call caps across instances (live sources only). */
+  shared?: SharedStore;
+}
+
+async function safely<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.warn(JSON.stringify({ warn: 'live_shared_store_failed', what, message: String(err) }));
+    return undefined;
+  }
 }
 
 const TRAIN_RE = /^[0-9A-Za-z -]{3,12}$/;
@@ -123,6 +149,7 @@ export function createLiveRouter(opts: RouterOptions = {}) {
   const errorCooldownMs = opts.errorCooldownMs ?? 60_000;
   const baseFetch = opts.fetchImpl ?? fetch;
   const now = opts.now ?? Date.now;
+  const shared = opts.shared;
 
   const cache = new Map<string, { at: number; value: Fetched }>();
   const cooldownUntil = new Map<SourceName, { until: number; reason: string }>();
@@ -156,13 +183,25 @@ export function createLiveRouter(opts: RouterOptions = {}) {
         attempts.push({ source: name, outcome: 'skipped', error: why });
         continue;
       }
+      const useShared = shared && src.live ? shared : undefined;
+      if (useShared) {
+        const c = await safely('getCooldown', () => useShared.getCooldown(name));
+        if (c && c.until > now()) cooldownUntil.set(name, c);
+      }
       const cool = cooldownUntil.get(name);
       if (cool && cool.until > now()) {
         attempts.push({ source: name, outcome: 'cooling-down', error: `${cool.reason} (retry after ${new Date(cool.until).toISOString()})` });
         continue;
       }
       const key = `${name}:${src.cacheKey(q)}`;
-      const hit = cache.get(key);
+      let hit = cache.get(key);
+      if (useShared && !(hit && now() - hit.at < cacheMs)) {
+        const h = await safely('getCache', () => useShared.getCache(key));
+        if (h) {
+          hit = h;
+          cache.set(key, h);
+        }
+      }
       const t0 = now();
       try {
         let fetched: Fetched;
@@ -171,9 +210,15 @@ export function createLiveRouter(opts: RouterOptions = {}) {
           fetched = hit.value;
           outcome = 'cached';
         } else {
+          if (useShared && (await safely('takeCall', () => useShared.takeCall(name))) === false) {
+            attempts.push({ source: name, outcome: 'skipped', error: 'daily call cap reached' });
+            continue;
+          }
           fetched = await src.fetch(q, timedFetch);
-          cache.set(key, { at: now(), value: fetched });
+          const entry = { at: now(), value: fetched };
+          cache.set(key, entry);
           cooldownUntil.delete(name);
+          if (useShared) await safely('putCache', () => useShared.putCache(key, entry));
         }
         const data = src.map(fetched.raw, q); // may throw, e.g. station not on this source's route
         attempts.push({ source: name, outcome, ms: now() - t0 });
@@ -183,9 +228,15 @@ export function createLiveRouter(opts: RouterOptions = {}) {
         const e = err as Error;
         const message = e.name === 'TimeoutError' || e.name === 'AbortError' ? `timed out after ${timeoutMs} ms` : e.message;
         attempts.push({ source: name, outcome: 'failed', ms: now() - t0, ...(status ? { status } : {}), error: message });
-        if (status === 401 || status === 403 || status === 429) cooldownUntil.set(name, { until: now() + authCooldownMs, reason: `HTTP ${status}` });
+        let cooldown: { until: number; reason: string } | undefined;
+        if (status === 401 || status === 403 || status === 429) cooldown = { until: now() + authCooldownMs, reason: `HTTP ${status}` };
         else if (status === undefined ? /timed out|fetch failed|ECONN|ENOTFOUND/i.test(message) : status >= 500) {
-          cooldownUntil.set(name, { until: now() + errorCooldownMs, reason: message });
+          cooldown = { until: now() + errorCooldownMs, reason: message };
+        }
+        if (cooldown) {
+          const cd = cooldown;
+          cooldownUntil.set(name, cd);
+          if (useShared) await safely('putCooldown', () => useShared.putCooldown(name, cd));
         }
       }
     }

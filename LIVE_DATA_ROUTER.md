@@ -4,10 +4,11 @@ One question, several data sources, one answer format.
 
 You ask where train X is, relative to station S. The router asks its sources in order: RailRadar, then RailCore, then an old timetable. The first source that answers wins. If a source fails, the next one is tried, and the shape of the response never changes.
 
-> **Status:** local and dev use only (20 Dec 2026).
+> **Status (20 Dec 2026):**
 >
-> - The deployed checker and API still use the simulator. Wiring the router in needs an async provider interface and an API-contract change, and AGENTS.md says to ask first.
-> - The router code is not in the deployed bundles.
+> - Locally: `GET /dev/live/<train>` through `npm run dev:api`.
+> - In AWS (branch `aws-deploy`): `GET /live/<train>` on the deployed API, same parameters except `sources`, same envelope. See "Running in AWS" below and `DEPLOY_AWS_PROMPT.md`.
+> - The checker still uses the simulator for trips.
 
 ## 1. Setup (once)
 
@@ -211,6 +212,22 @@ RailRadar and RailCore returned the same report for 12004 at the same second, so
 | `NOT_FOUND` | Check the station code and that this train really calls there. Try `sources=datameet` to see the timetable route. |
 | Live source answers `observation: {}` | The train hasn't started or hasn't been reported yet. Correct behaviour: the engine treats the leg as "no data". |
 
+## Running in AWS
+
+`GET /live/{train}?station=&side=&date=` on the API Lambda (`provider/awsLive.ts`). Differences from local:
+
+| Piece | Local | AWS |
+|---|---|---|
+| Keys | `.env` | Secrets Manager `fog-mode/live-api-keys` (`npm run live:secret`) |
+| Timetable | `research/data/datameet/timetable_index.json` | S3 bucket `TimetableBucketName`, gzipped (`npm run timetable:upload`) |
+| Cache, cooldowns | memory | memory + DynamoDB (`LIVE#…`, `LIVECOOL#…` items, shared by all Lambda containers) |
+| Cache time | 60 s | 10 min (`LIVE_CACHE_MS`) |
+| Daily caps | none | RailRadar 15, RailCore 60 calls a day (`LIVE_CAP_*`, DynamoDB `LIVECAP#…` counters); a capped source shows `skipped: daily call cap reached` |
+| Metrics | none | CloudWatch `FogMode/Live` (Answers, CacheHits, Failures, LatencyMs, quota left), dashboard `fog-mode-live`, 3 alarms to the Ops SNS topic |
+| Tracing | none | X-Ray active tracing on both functions |
+
+Check it with `npm run smoke:live -- <ApiUrl>`.
+
 ## Files
 
 | File | What |
@@ -221,4 +238,6 @@ RailRadar and RailCore returned the same report for 12004 at the same second, so
 | `services/backend/src/provider/datameet.ts` | Timetable fallback |
 | `scripts/build-timetable-index.ts` | `npm run timetable:index` |
 | `scripts/dev-api.ts` | The `/dev/live` and `/dev/live-health` routes |
-| `services/backend/src/{liveRouter,railradar,railcore}.test.ts` | Tests (synthetic data only) |
+| `services/backend/src/provider/awsLive.ts` | The router in Lambda: Secrets Manager, S3 timetable, DynamoDB shared store, CloudWatch metrics |
+| `scripts/{put-live-secret,deploy-api-live,upload-timetable,smoke-live,amplify-setup,create-budget}.ts` | AWS deploy steps (`DEPLOY_AWS_PROMPT.md`) |
+| `services/backend/src/{liveRouter,railradar,railcore,awsLive}.test.ts` | Tests (synthetic data only) |

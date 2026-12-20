@@ -25,6 +25,8 @@ import { getNotifier, type AlertNotifier } from './alerts';
 import { evaluateTrip } from './checker';
 import { getStore, type TripStore } from './db';
 import { getProvider, type TrainProvider } from './provider';
+import { awsLiveLookup } from './provider/awsLive';
+import type { LiveQuery, RouterResponse } from './provider/liveRouter';
 
 const MAX_BODY_BYTES = 8192;
 const SEVEN_DAYS_MS = 7 * 86_400_000;
@@ -106,6 +108,8 @@ export interface HandlerDeps {
   notifier: AlertNotifier;
   nowFn?: () => number;
   runtime?: FogRuntime;
+  /** GET /live/{train}: real-time lookup through the live-data router. Absent = route answers 501. */
+  live?: (q: LiveQuery) => Promise<RouterResponse>;
 }
 
 type WarmupOrHttpEvent = APIGatewayProxyEventV2 | { warmup?: boolean };
@@ -237,6 +241,22 @@ export function createAppHandler(deps: HandlerDeps) {
         return json(201, { tripId });
       }
 
+      const liveMatch = rawPath.match(/^\/live\/([^/]+)$/);
+      if (method === 'GET' && liveMatch) {
+        if (!deps.live) {
+          return errorJson(501, 'LIVE_NOT_CONFIGURED', 'Live lookups are not configured on this server');
+        }
+        const qs = httpEvent.queryStringParameters ?? {};
+        const res = await deps.live({
+          train: decodeURIComponent(liveMatch[1]),
+          station: qs.station ?? '',
+          side: (qs.side ?? 'arrival') as LiveQuery['side'],
+          ...(qs.date ? { date: qs.date } : {}),
+        });
+        const status = res.ok ? 200 : res.error?.code === 'BAD_REQUEST' ? 400 : res.error?.code === 'NOT_FOUND' ? 404 : 502;
+        return json(status, res);
+      }
+
       const evalMatch = rawPath.match(/^\/trips\/([^/]+)\/evaluate$/);
       if (method === 'POST' && evalMatch) {
         const tripId = decodeURIComponent(evalMatch[1]);
@@ -295,6 +315,7 @@ export const handler = async (event: WarmupOrHttpEvent): Promise<APIGatewayProxy
       store: getStore(),
       provider: getProvider(),
       notifier: getNotifier(),
+      live: awsLiveLookup,
     });
   }
   return cachedHandler(event);
