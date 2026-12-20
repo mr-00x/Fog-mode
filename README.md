@@ -12,11 +12,9 @@ Fog Mode watches a two-train rail transfer (a **feeder train** arriving at a tra
 
 - [Who it is for & the problem](#who-it-is-for--the-problem)
 - [Two modes side by side](#two-modes-side-by-side)
-- [Quick Start (choose one path)](#quick-start-choose-one-path)
-  - [Path 1: Zero-Docker local demo (fastest)](#path-1-zero-docker-local-demo-fastest)
-  - [Path 2: Local AWS emulation (LocalStack + Node API / SAM CLI)](#path-2-local-aws-emulation-localstack--node-api--sam-cli)
-  - [Path 3: Enable Live trains (beta) with RailCore](#path-3-enable-live-trains-beta-with-railcore)
-  - [Path 4: Deploy to AWS cloud (`ap-south-1`)](#path-4-deploy-to-aws-cloud-ap-south-1)
+- [Quick Start (LocalStack)](#quick-start-localstack)
+  - [Optional: Enable Live trains (beta) with RailCore](#optional-enable-live-trains-beta-with-railcore)
+  - [Deploy to AWS cloud (`ap-south-1`)](#deploy-to-aws-cloud-ap-south-1)
 - [Architecture](#architecture)
 - [Risk engines: v1 (handpicked) vs v2 (fitted)](#risk-engines-v1-handpicked-vs-v2-fitted)
 - [Simulator scenarios](#simulator-scenarios)
@@ -60,71 +58,42 @@ Mode is selected **per trip** on the home screen (`/`). The default is always **
 
 ---
 
-## Quick Start (choose one path)
+## Quick Start (LocalStack)
+
+The primary way to run Fog Mode locally is with **LocalStack** emulating AWS services (`DynamoDB`, `SNS`, `EventBridge`, `STS`, `IAM`) on `http://localhost:4566`. No AWS account is required.
 
 ### Prerequisites
 
 - **Node.js 22** (see `.nvmrc`; `engines` allows `>=20`) and **npm**
-- **Docker Desktop** (only for Path 2 — LocalStack or `local:api:sam`)
-- **AWS CLI v2** and **AWS SAM CLI** (only for Path 2 with SAM or Path 4 cloud deploy; **Docker is not needed for cloud deploy** because Lambda functions bundle with `esbuild`)
+- **Docker Desktop** (with WSL 2 backend on Windows)
+- **AWS CLI v2** (to inspect LocalStack resources and for cloud deploys)
+- **AWS SAM CLI** (for `npm run verify:sam`, `npm run local:api:sam`, and cloud deploys; **Docker is not needed for cloud deploy** because Lambda functions bundle with `esbuild`)
 
-Clone and install dependencies first:
+### 1. Clone, install, and start LocalStack
 
 ```bash
 git clone <your-repo-url>
 cd <repo-dir>
 npm install
+
+# Create .env from template (add LOCALSTACK_AUTH_TOKEN= if required by your image)
+cp .env.example .env
+
+# Start LocalStack (DynamoDB, SNS, EventBridge, STS, IAM) and wait until healthy
+npm run local:up
+
+# Create FogTable (with GSI1 + TTL), AlertTopic, and EventBridge rule (idempotent)
+npm run local:init
 ```
 
 > **Windows PowerShell tip:** If PowerShell blocks `npm.ps1`, use `npm.cmd` instead.
 
----
+### 2. Start the API, checker loop, and web UI
 
-### Path 1: Zero-Docker local demo (fastest)
-
-Runs the real `@fog/backend` API handler with an in-memory DynamoDB store, a 5-second background checker loop, and console-logged SNS email alerts.
-
-**Terminal 1 — Backend API & checker loop (port `8787`):**
+Open **three separate terminals**:
 
 ```bash
-npm run dev:api
-```
-
-**Terminal 2 — Frontend SPA (port `5173`):**
-
-```bash
-# macOS / Linux (bash/zsh)
-VITE_API_URL=http://127.0.0.1:8787 npm run dev:web
-
-# Windows PowerShell
-$env:VITE_API_URL='http://127.0.0.1:8787'; npm.cmd run dev:web
-```
-
-Open **http://localhost:5173/** and click **Try the fog demo**.
-
-> **Ultra-fast single-command option:** Running `npm run dev:web` alone (without `VITE_API_URL`) automatically activates a built-in browser simulator backed by `@fog/core`. No backend process required.
-
----
-
-### Path 2: Local AWS emulation (LocalStack + Node API / SAM CLI)
-
-Runs against **LocalStack** (`DynamoDB`, `SNS`, `EventBridge`, `STS`, `IAM`) on `http://localhost:4566`.
-
-```bash
-# 1. Create .env from template (add LOCALSTACK_AUTH_TOKEN= if required by your image)
-cp .env.example .env
-
-# 2. Start LocalStack and wait until healthy
-npm run local:up
-
-# 3. Create FogTable (with GSI1 + TTL), AlertTopic, and EventBridge rule (idempotent)
-npm run local:init
-```
-
-Then start three terminals:
-
-```bash
-# Terminal 1: Unified local API on port 3000 (loads .env, supports Simulated v1 & Live v2)
+# Terminal 1: Local API on port 3000 backed by LocalStack (supports Simulated v1 & Live v2)
 npm run local:api
 
 # Terminal 2: 1-minute checker loop invoking services/backend/src/checker.ts
@@ -134,22 +103,39 @@ npm run local:checker
 npm run local:web
 ```
 
-Open **http://localhost:5173/**. The header shows **Local AWS emulation · SAM CLI + LocalStack**.
+Open **http://localhost:5173/**. The header shows **Local AWS emulation · SAM CLI + LocalStack**. Click **Try the fog demo** to watch the `dense-fog` scenario play out in real time against DynamoDB and SNS in LocalStack.
 
-**Optional variants:**
-- Run API via SAM CLI inside Docker (`--docker-network fog-net`): `npm run local:api:sam`
-- Run smoke test against port `3000`: `npm run local:smoke`
-- Run checker loop faster for testing: `npx tsx scripts/checker-loop.ts --interval 10 --ticks 5`
-- Print AWS CLI inspection commands: `npm run local:inspect`
-- Stop LocalStack (keeps data volume): `npm run local:down`
+### 3. Useful LocalStack commands
+
+```bash
+# Run API via AWS SAM CLI in Docker (--docker-network fog-net)
+npm run local:api:sam
+
+# Smoke-test the local API on port 3000 (prints per-call latency)
+npm run local:smoke
+
+# Run checker loop faster for testing
+npx tsx scripts/checker-loop.ts --interval 10 --ticks 5
+
+# Print AWS CLI commands to inspect LocalStack resources
+npm run local:inspect
+
+# Directly inspect LocalStack resources
+aws --endpoint-url http://localhost:4566 dynamodb scan --table-name FogTable
+aws --endpoint-url http://localhost:4566 sns list-topics
+aws --endpoint-url http://localhost:4566 events list-rules
+
+# Stop LocalStack without deleting your data volume
+npm run local:down
+```
 
 *(Note: EventBridge in LocalStack stores the `fog-checker-every-minute` rule for visibility, while `scripts/checker-loop.ts` invokes the real `checker.ts` handler locally because LocalStack does not invoke SAM-local Lambda containers.)*
 
 ---
 
-### Path 3: Enable Live trains (beta) with RailCore
+### Optional: Enable Live trains (beta) with RailCore
 
-Both Simulated and Live trips run inside the **same** API server (`npm run local:api`).
+Both Simulated and Live trips run inside the **same** API server (`npm run local:api`) backed by LocalStack.
 
 1. Obtain a RailCore API key and add it to your root `.env` (gitignored):
 
@@ -176,7 +162,7 @@ Both Simulated and Live trips run inside the **same** API server (`npm run local
 
 ---
 
-### Path 4: Deploy to AWS cloud (`ap-south-1`)
+### Deploy to AWS cloud (`ap-south-1`)
 
 Uses `services/backend/template.yaml` and `services/backend/samconfig.toml` (stack `fog-mode`, region `ap-south-1`, Node 22 on `arm64`, `esbuild` bundling — **no Docker required**).
 
@@ -218,9 +204,9 @@ flowchart LR
 |---|---|---|---|
 | **API Gateway (HTTP API v2)** | REST endpoints with CORS & throttling (burst `50`, rate `25`) | Managed HTTP API | `local-api-node.ts` (port `3000`) or `sam local start-api` |
 | **AWS Lambda (`api` & `checker`)** | `api` (timeout `30 s`), `checker` (timeout `50 s`, `ReservedConcurrentExecutions: 1`) | `nodejs22.x` (`arm64`) | Node process (`local:api` + `local:checker`) or Docker (`local:api:sam`) |
-| **Amazon DynamoDB (`FogTable`)** | Single-table store (`PAY_PER_REQUEST`, `GSI1`, optimistic `version` lock, 7-day `ttl`) | Managed DynamoDB | LocalStack (`:4566`) or `MemoryTripStore` (`dev:api`) |
+| **Amazon DynamoDB (`FogTable`)** | Single-table store (`PAY_PER_REQUEST`, `GSI1`, optimistic `version` lock, 7-day `ttl`) | Managed DynamoDB | LocalStack (`http://localhost:4566`) |
 | **Amazon EventBridge** | `rate(1 minute)` checker tick + `rate(5 minutes)` API warm-up | Managed rules | Rule in LocalStack + `scripts/checker-loop.ts` |
-| **Amazon SNS (`AlertTopic`)** | Optional per-trip email alerts (`FilterPolicy` on lowercase email) | Managed SNS | LocalStack SNS or console logger (`dev:api`) |
+| **Amazon SNS (`AlertTopic`)** | Optional per-trip email alerts (`FilterPolicy` on lowercase email) | Managed SNS | LocalStack SNS |
 | **AWS Amplify Hosting** | Hosts static SPA bundle `apps/web/dist` | Manual zip deploy | Vite dev server (`:5173`) |
 
 ---
@@ -383,12 +369,11 @@ Root `.env` is read by `scripts/local-api-node.ts` and `scripts/live-fetch.ts` (
 | `FOG_RUNTIME` | `aws` (`local` in local scripts) | `api.ts`, `db.ts` | Switches AWS SDK endpoint config & UI runtime badge |
 | `FOG_PROVIDER` | `sim` | `provider/index.ts` | Global default provider (`sim` or `live`) |
 | `RISK_ENGINE_LIVE` | `v2` | `api.ts` | Kill switch (`v1` forces live trips to use engine v1) |
-| `TABLE_NAME` | `FogTable` (unset → memory in `dev:api`) | `db.ts` | DynamoDB table name |
+| `TABLE_NAME` | `FogTable` | `db.ts` | DynamoDB table name |
 | `TOPIC_ARN` | — | `alerts.ts` | SNS topic ARN for email alerts |
 | `LOCAL_AWS_ENDPOINT` / `AWS_ENDPOINT_URL` | `http://localstack:4566` / `http://localhost:4566` | `db.ts`, `local-init.ts` | LocalStack endpoint override |
 | `AWS_REGION` | `ap-south-1` | `db.ts`, `sync-api-url.ts`, `deploy-web.ts` | Target AWS region |
-| `PORT` | `3000` (`local:api`) / `8787` (`dev:api`) | Local API scripts | HTTP listening port |
-| `CHECK_INTERVAL_MS` | `5000` | `dev-api.ts` | Background checker interval for `dev:api` |
+| `PORT` | `3000` | `local-api-node.ts` | HTTP listening port |
 | `VITE_API_URL` | *(required on prod build)* | `apps/web` | Backend API base URL (unset in dev → browser mock) |
 | `AMPLIFY_APP_ID` / `AMPLIFY_BRANCH` | — / `main` | `deploy-web.ts` | Optional Amplify auto-upload target |
 | `STACK_NAME` | `fog-mode` | `sync-api-url.ts` | CloudFormation stack name |
@@ -404,8 +389,6 @@ Root `.env` is read by `scripts/local-api-node.ts` and `scripts/live-fetch.ts` (
 | `npm run build` | Build all workspaces (`core`, `backend` esbuild, `web` Vite) |
 | `npm run verify:sam` | Run `sam validate --lint` inside `services/backend` |
 | `npm run verify` | Full gate: `test` + `typecheck` + `build` + `verify:sam` |
-| `npm run dev:api` | Start zero-Docker local API + 5 s checker on `:8787` |
-| `npm run dev:web` | Start Vite dev server on `:5173` |
 | `npm run local:up` | Start LocalStack via `docker compose up -d` and wait for healthcheck |
 | `npm run local:init` | Idempotently create LocalStack `FogTable`, `AlertTopic`, and EventBridge rule |
 | `npm run local:api` | Start local Node API backed by LocalStack on `:3000` (supports Simulated & Live) |
@@ -455,7 +438,7 @@ Tests `GET /meta`, `POST /trips`, `POST /trips/:id/evaluate`, `GET /trips/:id`, 
 | `VITE_API_URL is required for production builds` | Missing env var when running `vite build` | Run `npm run sync:api-url` or pass `VITE_API_URL=<url>`. |
 | **Live trains (beta)** button disabled | `RAILCORE_API_KEY` is missing or empty | Add `RAILCORE_API_KEY=...` to root `.env` and restart `npm run local:api`. |
 | `live quota reached today` | Hit the 80/day safety cap | Counter resets at midnight IST; tracked in `.data/railcore-quota.json`. |
-| **Docker not running** during `local:up` | Docker Desktop / daemon stopped | Start Docker Desktop (with WSL 2 on Windows) or use **Path 1** (`dev:api` + `dev:web`). |
+| **Docker not running** during `local:up` | Docker Desktop / daemon stopped | Start Docker Desktop (with WSL 2 backend on Windows) before running `npm run local:up`. |
 | LocalStack auth error | Missing/invalid `LOCALSTACK_AUTH_TOKEN` | Set `LOCALSTACK_AUTH_TOKEN` in `.env`, or pin `image: localstack/localstack:4.12` in `docker-compose.yml`. |
 | Port `3000`, `4566`, or `5173` already in use | Stale server or container | Stop the conflicting process or run `npm run local:down`. |
 | SAM local Lambda can't reach LocalStack | Not on `fog-net` or using `localhost` | Use `npm run local:api:sam` (`--docker-network fog-net`) and keep `http://localstack:4566` in `services/backend/env.local.json`. |
@@ -477,7 +460,6 @@ Tests `GET /meta`, `POST /trips`, `POST /trips/:id/evaluate`, `GET /trips/:id`, 
 
 ## Further reading
 
-- [`HowToRunTheDemo.md`](./HowToRunTheDemo.md) — Guided walkthrough of the zero-Docker demo and every screen.
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — Step-by-step AWS cloud deployment (`ap-south-1`) and Amplify Hosting setup.
 - [`docs/ENGINE_V2.pdf`](./docs/ENGINE_V2.pdf) — Full mathematical specification, fitting pipeline, and backtest results for Engine v2.
 - [`docs/LIVE_RAILCORE.md`](./docs/LIVE_RAILCORE.md) — Real RailCore payload analysis and observation rules.
