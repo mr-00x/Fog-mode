@@ -4,7 +4,8 @@
 
 Fog Mode watches a two-train rail transfer (a **feeder train** arriving at a transfer station and an **onward train** departing from it). During North Indian winter fog, delays creep upward while live train feeds go quiet for 20–40+ minutes. Fog Mode models both delay drift and telemetry staleness, refuses to claim a connection is safe when data is stale or missing, sends **one** calm alert when risk worsens, and lists the next services you can still catch.
 
-> **Honesty note:** The default mode uses a **simulated feed** and a **sample timetable** (clearly badged in the UI). An optional **Live trains (beta)** mode integrates the unofficial RailCore API alongside a fitted statistical model (`v2`) trained on real winter data through Kanpur Central (`CNB`). Never use this app for safety-critical decisions.
+> **Status:** Fog Mode is **deployed on AWS (`ap-south-1`)** using the full serverless stack described in [`Deployment steps.md`](./Deployment%20steps.md) (branch `aws-deploy`).  
+> **Honesty note:** The default trip monitor uses a **simulated feed** and a **sample timetable** (clearly badged in the UI). Live train lookups are optional, use unofficial upstream APIs (`RailRadar` / `RailCore`) with a DataMeet S3 timetable fallback, and must never be used for safety-critical decisions.
 
 ---
 
@@ -12,10 +13,14 @@ Fog Mode watches a two-train rail transfer (a **feeder train** arriving at a tra
 
 - [Who it is for & the problem](#who-it-is-for--the-problem)
 - [Two modes side by side](#two-modes-side-by-side)
-- [Quick Start (LocalStack)](#quick-start-localstack)
-  - [Optional: Enable Live trains (beta) with RailCore](#optional-enable-live-trains-beta-with-railcore)
-  - [Deploy to AWS cloud (`ap-south-1`)](#deploy-to-aws-cloud-ap-south-1)
-- [Architecture](#architecture)
+- [Deploy to AWS (`ap-south-1`) — Primary Path](#deploy-to-aws-ap-south-1--primary-path)
+  - [Prerequisites](#prerequisites)
+  - [Step-by-step deployment](#step-by-step-deployment)
+  - [Verify every AWS service](#verify-every-aws-service)
+  - [Re-deploying later](#re-deploying-later)
+- [Secondary path: Run locally with LocalStack](#secondary-path-run-locally-with-localstack)
+  - [Optional: Live trains (beta) in LocalStack](#optional-live-trains-beta-in-localstack)
+- [AWS Architecture](#aws-architecture)
 - [Risk engines: v1 (handpicked) vs v2 (fitted)](#risk-engines-v1-handpicked-vs-v2-fitted)
 - [Simulator scenarios](#simulator-scenarios)
 - [API contract](#api-contract)
@@ -48,52 +53,155 @@ Mode is selected **per trip** on the home screen (`/`). The default is always **
 
 | Feature | Simulated demo (default) | Live trains (beta) (optional) |
 |---|---|---|
-| **Data source** | Deterministic `SimProvider` (5 scenarios) | RailCore API (`GET /v1/trains/{train}/live`) |
+| **Data source** | Deterministic `SimProvider` (5 scenarios) | RailCore API / AWS live router (`RailRadar → RailCore → S3 timetable`) |
 | **Risk engine** | **v1** (`engine.ts`, frozen heuristic) | **v2** (`engineV2.ts`, fitted on 2021–2025 winters) |
 | **Fog slider** | Enabled (`0.5×`–`2.0×`) | Disabled (v2 does not use `fog`) |
 | **Clock** | Virtual clock (`60×` demo or `1×` real-time) | Real wall-clock time (`simSpeed = 1`) |
 | **Alternatives** | Ranked by `rankAlternatives()` from sample timetable | Live station board (`window_hours=8`, no catch probability) |
-| **Fallback on error** | N/A | **Never** falls back to simulated data |
+| **Fallback on error** | N/A | Trip checker never falls back to simulated data |
 | **Kill switch** | — | `RISK_ENGINE_LIVE=v1` switches live trips back to v1 |
 
 ---
 
-## Quick Start (LocalStack)
+## Deploy to AWS (`ap-south-1`) — Primary Path
 
-The primary way to run Fog Mode locally is with **LocalStack** emulating AWS services (`DynamoDB`, `SNS`, `EventBridge`, `STS`, `IAM`) on `http://localhost:4566`. No AWS account is required.
+This is the exact production deployment workflow followed in [`Deployment steps.md`](./Deployment%20steps.md) on branch **`aws-deploy`**. It deploys **CloudFormation/SAM, Lambda + X-Ray, API Gateway, DynamoDB, EventBridge, SNS, Secrets Manager, S3, CloudWatch (metrics, dashboard, 3 alarms), Amplify Hosting, and AWS Budgets** in **`ap-south-1`**.
+
+> **Windows shell note:** Use **Git Bash** for the bash commands below (or run `npm run deploy:web` from PowerShell if `Compress-Archive` is not on `PATH` in Git Bash).  
+> **Safety rules:** Never commit or print API keys, never run `sam delete` / `delete-stack` / `git push --force` without approval, and always deploy via `npm run deploy:api:live` (plain `sam deploy` drops `OpsEmail`).
 
 ### Prerequisites
 
-- **Node.js 22** (see `.nvmrc`; `engines` allows `>=20`) and **npm**
-- **Docker Desktop** (with WSL 2 backend on Windows)
-- **AWS CLI v2** (to inspect LocalStack resources and for cloud deploys)
-- **AWS SAM CLI** (for `npm run verify:sam`, `npm run local:api:sam`, and cloud deploys; **Docker is not needed for cloud deploy** because Lambda functions bundle with `esbuild`)
+- **Git 2.x**, **Node.js 22** (`.nvmrc`; `>=20.12` works), **npm 10+**
+- **AWS CLI v2** configured for **`ap-south-1`** (`aws configure` or `aws configure sso`) with permissions for CloudFormation, IAM, Lambda, API Gateway, DynamoDB, SNS, EventBridge, S3, Secrets Manager, CloudWatch, X-Ray, Amplify, and Budgets
+- **AWS SAM CLI 1.x** (**Docker is NOT required** for cloud deployment; Lambda functions ship prebuilt `esbuild` bundles from `dist/`)
+- **Root `.env` file** (gitignored) containing `RAILRADAR_API_KEY`, `RAILCORE_API_KEY`, and `OPS_EMAIL` (team email for SNS alarms and budget alerts)
 
-### 1. Clone, install, and start LocalStack
+### Step-by-step deployment
 
 ```bash
-git clone <your-repo-url>
-cd <repo-dir>
-npm install
+# 1. Verify tools
+git --version; node -v; npm -v; aws --version; sam --version
 
-# Create .env from template (add LOCALSTACK_AUTH_TOKEN= if required by your image)
-cp .env.example .env
+# 2. Confirm AWS identity and region (must be ap-south-1)
+aws sts get-caller-identity --query "[Account,Arn]" --output text
+aws configure get region   # if not ap-south-1: aws configure set region ap-south-1
 
-# Start LocalStack (DynamoDB, SNS, EventBridge, STS, IAM) and wait until healthy
-npm run local:up
+# 3. Clone & switch to the deployment branch
+git clone https://github.com/mr-00x/asdfgh.git
+cd asdfgh
+git fetch origin
+git switch aws-deploy
+git pull --ff-only origin aws-deploy
 
-# Create FogTable (with GSI1 + TTL), AlertTopic, and EventBridge rule (idempotent)
-npm run local:init
+# 4. Verify .env keys exist (by NAME only — never print values) and add OPS_EMAIL
+grep -c -E "^(RAILRADAR_API_KEY|RAILCORE_API_KEY)=.+" .env   # expect: 2
+git check-ignore .env                                        # expect: .env
+grep -q "^OPS_EMAIL=" .env || printf "\nOPS_EMAIL=%s\n" "you@example.com" >> .env
+
+# 5. Install dependencies (fall back to `npm install` if `npm ci` hits workspace bug)
+npm ci
+
+# 6. Run local quality checks before deploying
+npm run test
+npm run typecheck
+npm run build --workspace=@fog/backend
+npm run verify:sam
+
+# 7. Store API keys in AWS Secrets Manager (secret: fog-mode/live-api-keys)
+npm run live:secret
+
+# 8. Build the DataMeet rail timetable index (downloads ~82 MB once per machine, CC0)
+ls research/data/datameet/timetable_index.json 2>/dev/null || npm run timetable:index
+
+# 9. Deploy the SAM backend stack (ALWAYS use deploy:api:live, not plain sam deploy)
+#    Outputs: ApiUrl, TableName, TopicArn, TimetableBucketName, OpsTopicArn, DashboardUrl
+npm run deploy:api:live
+
+# 10. Upload the gzipped timetable (~2 MB) to S3
+npm run timetable:upload
+
+# 11. Sync ApiUrl into apps/web/.env.production
+npm run sync:api-url
+export API_URL=$(sed -n 's/^VITE_API_URL=//p' apps/web/.env.production)
+
+# 12. Smoke-test the deployed API (note: keep smoke:live runs <= 3 to preserve free quotas)
+npm run smoke -- "$API_URL"
+npm run smoke:live -- "$API_URL"
+
+# 13. Create/reuse Amplify app and deploy the React SPA
+#     (export AMPLIFY_APP_ID=<id> first if the app already exists)
+npm run aws:amplify
+export AMPLIFY_APP_ID=<printed-app-id>
+npm run deploy:web
+
+# Wait until status prints SUCCEED:
+aws amplify list-jobs --app-id "$AMPLIFY_APP_ID" --branch-name main --max-items 1 \
+  --region ap-south-1 --query "jobSummaries[0].status" --output text
+
+# Verify SPA rewrite rule works (both must print 200):
+curl -s -o /dev/null -w "%{http_code}\n" "https://main.$AMPLIFY_APP_ID.amplifyapp.com/"
+curl -s -o /dev/null -w "%{http_code}\n" "https://main.$AMPLIFY_APP_ID.amplifyapp.com/lab"
+
+# 14. Create AWS Budgets alert ($25 / $50 / $80 of usage before credits)
+npm run aws:budget -- "you@example.com"
 ```
 
-> **Windows PowerShell tip:** If PowerShell blocks `npm.ps1`, use `npm.cmd` instead.
+> **Don't forget:** AWS sends a **"Subscription Confirmation"** email to `OPS_EMAIL` for the `Fog Mode Ops` SNS topic. Click **Confirm subscription** to receive CloudWatch alarm emails. Budget alerts require no confirmation.
 
-### 2. Start the API, checker loop, and web UI
+### Verify every AWS service
+
+After deploying and running `smoke:live`, confirm all AWS services are active (metrics/traces can take up to 5 minutes to appear):
+
+```bash
+R="--region ap-south-1"
+TABLE=$(aws cloudformation describe-stacks --stack-name fog-mode $R --query "Stacks[0].Outputs[?OutputKey=='TableName'].OutputValue" --output text)
+BUCKET=$(aws cloudformation describe-stacks --stack-name fog-mode $R --query "Stacks[0].Outputs[?OutputKey=='TimetableBucketName'].OutputValue" --output text)
+
+aws lambda list-functions $R --query "Functions[?starts_with(FunctionName,'fog-mode')].[FunctionName,TracingConfig.Mode]" --output table
+aws secretsmanager describe-secret --secret-id fog-mode/live-api-keys $R --query Name --output text
+aws s3 ls "s3://$BUCKET/" $R
+aws dynamodb scan --table-name "$TABLE" $R --filter-expression "begins_with(pk, :p)" --expression-attribute-values '{":p":{"S":"LIVE"}}' --projection-expression "pk,sk" --output table
+aws cloudwatch list-metrics --namespace FogMode/Live $R --query "Metrics[].[MetricName,Dimensions[0].Value]" --output table
+aws cloudwatch describe-alarms --alarm-name-prefix fog-mode $R --query "MetricAlarms[].[AlarmName,StateValue]" --output table
+aws sns list-subscriptions $R --query "Subscriptions[?contains(TopicArn,'fog-mode')].[Protocol,SubscriptionArn]" --output table
+aws events list-rules $R --query "Rules[?contains(Name,'fog-mode')].[Name,ScheduleExpression,State]" --output table
+aws xray get-trace-summaries $R --start-time $(date -u -d '-30 min' +%s) --end-time $(date -u +%s) --query "length(TraceSummaries)"
+```
+
+Expected: both Lambdas show `Active` X-Ray tracing, `timetable_index.json.gz` is in S3, DynamoDB contains `LIVE#...` and `LIVECAP#...` items, `FogMode/Live` metrics and 3 alarms exist, 2 EventBridge rules are `ENABLED`, and trace count is `> 0`.
+
+### Re-deploying later
+
+After pulling new commits on `aws-deploy`:
+- Re-run tests + `npm run deploy:api:live` + smoke tests.
+- Run `npm run deploy:web` if the frontend changed.
+- Re-run `npm run live:secret` **only** when API keys change.
+
+---
+
+## Secondary path: Run locally with LocalStack
+
+To run Fog Mode locally without an AWS account, **LocalStack** emulates `DynamoDB`, `SNS`, `EventBridge`, `STS`, and `IAM` on `http://localhost:4566`.
+
+**Prerequisites:** Node.js 22, Docker Desktop, AWS CLI v2 (optional for inspection), and AWS SAM CLI (if using `local:api:sam`).
+
+```bash
+# 1. Install dependencies & configure .env (add LOCALSTACK_AUTH_TOKEN= if required by your image)
+npm install
+cp .env.example .env
+
+# 2. Start LocalStack and wait until healthy
+npm run local:up
+
+# 3. Create FogTable (GSI1 + TTL), AlertTopic, and EventBridge rule (idempotent)
+npm run local:init
+```
 
 Open **three separate terminals**:
 
 ```bash
-# Terminal 1: Local API on port 3000 backed by LocalStack (supports Simulated v1 & Live v2)
+# Terminal 1: Local API on port 3000 backed by LocalStack
 npm run local:api
 
 # Terminal 2: 1-minute checker loop invoking services/backend/src/checker.ts
@@ -103,111 +211,69 @@ npm run local:checker
 npm run local:web
 ```
 
-Open **http://localhost:5173/**. The header shows **Local AWS emulation · SAM CLI + LocalStack**. Click **Try the fog demo** to watch the `dense-fog` scenario play out in real time against DynamoDB and SNS in LocalStack.
+Open **http://localhost:5173/**. The header shows **Local AWS emulation · SAM CLI + LocalStack**.
 
-### 3. Useful LocalStack commands
-
-```bash
-# Run API via AWS SAM CLI in Docker (--docker-network fog-net)
-npm run local:api:sam
-
-# Smoke-test the local API on port 3000 (prints per-call latency)
-npm run local:smoke
-
-# Run checker loop faster for testing
-npx tsx scripts/checker-loop.ts --interval 10 --ticks 5
-
-# Print AWS CLI commands to inspect LocalStack resources
-npm run local:inspect
-
-# Directly inspect LocalStack resources
-aws --endpoint-url http://localhost:4566 dynamodb scan --table-name FogTable
-aws --endpoint-url http://localhost:4566 sns list-topics
-aws --endpoint-url http://localhost:4566 events list-rules
-
-# Stop LocalStack without deleting your data volume
-npm run local:down
-```
-
-*(Note: EventBridge in LocalStack stores the `fog-checker-every-minute` rule for visibility, while `scripts/checker-loop.ts` invokes the real `checker.ts` handler locally because LocalStack does not invoke SAM-local Lambda containers.)*
-
----
-
-### Optional: Enable Live trains (beta) with RailCore
-
-Both Simulated and Live trips run inside the **same** API server (`npm run local:api`) backed by LocalStack.
-
-1. Obtain a RailCore API key and add it to your root `.env` (gitignored):
-
-   ```env
-   RAILCORE_API_KEY=your_key_here
-   ```
-
-2. Restart `npm run local:api`. The API enables live mode automatically whenever `RAILCORE_API_KEY` is non-empty. (Without it, the **Live trains (beta)** button in the UI stays disabled with `"Live feed needs a RailCore key on the server"`.)
-3. Create a live trip on `/`: enter both train numbers, transfer station code (default `CNB`), origin departure dates, and required transfer buffer.
-4. Test a single train directly from the CLI:
-
-   ```bash
-   npm run live:fetch -- 12301 2026-12-19 CNB
-   ```
-
-**How RailCore live integration protects data quality & quota:**
-- **Only `timing_basis === 'reported'` stations** upstream of the transfer station are used as observations. Top-level `delay_minutes`, `last_reported_at`, and back-filled `estimated`/`predicted` stations are ignored for engine math and kept only in debug metadata.
-- **Slim records (~1 KB):** The ~130 KB raw response is immediately parsed into `LiveLegRecord` (`packages/core/src/types.ts`). Raw bodies and API keys are never stored, cached, returned, or logged.
-- **Adaptive cache** per `(train, runStartDate)`: `> 6 h` to transfer → **60 min**, `1–6 h` → **15 min**, `< 1 h` → **5 min**. Station board cache is **10 min**.
-- **Manual refresh cooldown:** `POST /trips/{id}/evaluate` bypasses the cache at most once every **2 minutes** per live trip.
-- **Hard limits:** **80 calls/day** cap persisted in `.data/railcore-quota.json` (gitignored), **4 s** timeout, max **1 retry**, circuit breaker after **3** consecutive failures (open for **5 min**), serialized single-request queue.
-- **Onward train assumption:** If Train 2 has no upstream reported station yet, the parser supplies an assumed on-time observation aged **31 minutes** (`ASSUMED_AGE_MIN`), so the engine classifies it as `blind` and refuses to mark it `SAFE` unless `P >= 0.98`.
-- **Automatic run-date resolution:** If `transfer.day > 1` or a date returns `404`, the client retries `D - 1` / `D - 2` / `D - (day - 1)` automatically.
-
----
-
-### Deploy to AWS cloud (`ap-south-1`)
-
-Uses `services/backend/template.yaml` and `services/backend/samconfig.toml` (stack `fog-mode`, region `ap-south-1`, Node 22 on `arm64`, `esbuild` bundling — **no Docker required**).
+**Useful LocalStack commands:**
 
 ```bash
-# 1. Build @fog/backend with esbuild, then sam build && sam deploy
-npm run deploy:api
-
-# 2. Fetch ApiUrl from CloudFormation outputs -> apps/web/.env.production
-npm run sync:api-url
-
-# 3. Verify the deployed API end to end (prints latency per call)
-npm run smoke -- https://<api-id>.execute-api.ap-south-1.amazonaws.com
-
-# 4. Build apps/web and zip (auto-uploads if AMPLIFY_APP_ID is set)
-AMPLIFY_APP_ID=<your-app-id> npm run deploy:web
+npm run local:api:sam    # Run API via AWS SAM CLI in Docker (--docker-network fog-net)
+npm run local:smoke      # Smoke-test http://localhost:3000
+npm run local:inspect    # Print AWS CLI commands to inspect LocalStack resources
+npm run local:down       # Stop LocalStack without deleting your data volume
 ```
 
-For Amplify Hosting SPA routing, add the rewrite rule `/<*>` → `/index.html` (`200 Rewrite`). Full teardown and first-time setup steps are in [`DEPLOYMENT.md`](./DEPLOYMENT.md).
+*(In local mode, EventBridge in LocalStack stores the `fog-checker-every-minute` rule for visibility, while `scripts/checker-loop.ts` invokes the real `checker.ts` handler locally because LocalStack does not invoke SAM-local Lambda containers.)*
+
+### Optional: Live trains (beta) in LocalStack
+
+Set `RAILCORE_API_KEY=your_key_here` in `.env` and restart `npm run local:api`. Test a single train directly from the CLI with:
+
+```bash
+npm run live:fetch -- 12301 2026-12-19 CNB
+```
+
+- Uses slim `LiveLegRecord` (~1 KB) parsed **only** from `timing_basis === 'reported'` upstream stations.
+- Adaptive cache per `(train, runStartDate)`: `> 6 h` → **60 min**, `1–6 h` → **15 min**, `< 1 h` → **5 min**. Station board cache: **10 min**.
+- Manual refresh bypasses cache at most once every **2 min** per live trip.
+- Enforces an **80 calls/day** cap persisted in `.data/railcore-quota.json` (gitignored), **4 s** timeout, max **1 retry**, and a circuit breaker (3 failures → 5 min open).
 
 ---
 
-## Architecture
+## AWS Architecture
 
 ```mermaid
 flowchart LR
-  Browser["React SPA (Vite)\nAmplify Hosting / Vite Dev"] -->|JSON HTTPS/HTTP| ApiGw["API Gateway\nHTTP API v2"]
-  ApiGw --> ApiFn["Lambda: api\nNode 22 arm64 · 512 MB"]
-  EbWarm["EventBridge\nrate(5 minutes)"] -.->|prod warm-up ping| ApiFn
-  EbTick["EventBridge / checker-loop.ts\nrate(1 minute)"] --> CheckerFn["Lambda: checker\nReservedConcurrency: 1"]
-  ApiFn --> Ddb[("DynamoDB: FogTable\nGSI1 ACTIVE · TTL 7d")]
+  Browser["React SPA (Vite)\nAmplify Hosting"] -->|HTTPS JSON| ApiGw["API Gateway\nHTTP API v2"]
+  ApiGw --> ApiFn["Lambda: api\nNode 22 arm64 · X-Ray"]
+  EbWarm["EventBridge\nrate(5 minutes)"] -.->|warm-up ping| ApiFn
+  EbTick["EventBridge\nrate(1 minute)"] --> CheckerFn["Lambda: checker\nReservedConcurrency: 1 · X-Ray"]
+  ApiFn --> Ddb[("DynamoDB: FogTable\nTrips · Events · Live Cache · Caps")]
   CheckerFn --> Ddb
-  ApiFn -->|sns:Subscribe\nFilterPolicy email| Sns["SNS: AlertTopic\nEmail alerts"]
-  CheckerFn -->|sns:Publish\nemail attr| Sns
-  CheckerFn -.->|Live trips only| RailCore["RailCore API\n(optional)"]
-  ApiFn -.->|Live trips only| RailCore
+  ApiFn --> Secrets["Secrets Manager\nfog-mode/live-api-keys"]
+  ApiFn --> S3[("S3: TimetableBucket\ntimetable_index.json.gz")]
+  ApiFn -.->|Live router| Upstreams["RailRadar → RailCore"]
+  ApiFn -->|Subscribe FilterPolicy| AlertSns["SNS: AlertTopic\nTrip email alerts"]
+  CheckerFn -->|Publish email attr| AlertSns
+  ApiFn --> Cw["CloudWatch\nLogs · FogMode/Live · Dashboard · 3 Alarms"]
+  Cw --> OpsSns["SNS: OpsTopic\nTeam ops alerts"]
 ```
 
-| AWS Service | Role | Cloud (`ap-south-1`) | Local mode |
-|---|---|---|---|
-| **API Gateway (HTTP API v2)** | REST endpoints with CORS & throttling (burst `50`, rate `25`) | Managed HTTP API | `local-api-node.ts` (port `3000`) or `sam local start-api` |
-| **AWS Lambda (`api` & `checker`)** | `api` (timeout `30 s`), `checker` (timeout `50 s`, `ReservedConcurrentExecutions: 1`) | `nodejs22.x` (`arm64`) | Node process (`local:api` + `local:checker`) or Docker (`local:api:sam`) |
-| **Amazon DynamoDB (`FogTable`)** | Single-table store (`PAY_PER_REQUEST`, `GSI1`, optimistic `version` lock, 7-day `ttl`) | Managed DynamoDB | LocalStack (`http://localhost:4566`) |
-| **Amazon EventBridge** | `rate(1 minute)` checker tick + `rate(5 minutes)` API warm-up | Managed rules | Rule in LocalStack + `scripts/checker-loop.ts` |
-| **Amazon SNS (`AlertTopic`)** | Optional per-trip email alerts (`FilterPolicy` on lowercase email) | Managed SNS | LocalStack SNS |
-| **AWS Amplify Hosting** | Hosts static SPA bundle `apps/web/dist` | Manual zip deploy | Vite dev server (`:5173`) |
+| AWS Service | Role in Fog Mode | Created by |
+|---|---|---|
+| **CloudFormation (SAM)** | Single stack `fog-mode` in `ap-south-1` | `npm run deploy:api:live` |
+| **Lambda (`api` & `checker`)** | `api`: HTTP API (incl. `GET /live/{train}`). `checker`: 1-min evaluator (`ReservedConcurrentExecutions: 1`) | Stack |
+| **API Gateway (HTTP API v2)** | Public HTTPS endpoint, CORS, throttling (burst `50`, rate `25`) | Stack |
+| **DynamoDB (`FogTable`)** | Trips, events (`GSI1 ACTIVE`, TTL 7d), plus shared live cache, cooldowns, and daily caps | Stack |
+| **EventBridge** | 2 rules: checker `rate(1 minute)`, API warm-up `rate(5 minutes)` | Stack |
+| **SNS** | `AlertTopic` (trip alerts by email) + `OpsTopic` (CloudWatch alarm emails) | Stack |
+| **Secrets Manager** | `fog-mode/live-api-keys` (`RAILRADAR_API_KEY`, `RAILCORE_API_KEY`) | `npm run live:secret` |
+| **S3** | `timetable_index.json.gz` (DataMeet CC0 fallback timetable) | Stack + `npm run timetable:upload` |
+| **CloudWatch** | Logs, metrics namespace `FogMode/Live`, dashboard `fog-mode-live`, 3 alarms | Stack |
+| **X-Ray** | Active tracing on both Lambda functions | Stack |
+| **Amplify Hosting** | Static React SPA with `/<*>` → `/index.html` (`200`) rewrite | `npm run aws:amplify` + `npm run deploy:web` |
+| **AWS Budgets** | `fog-mode-credits`: emails at `$25`, `$50`, `$80` usage before credits | `npm run aws:budget` |
+
+Expected hackathon cost: well under **$10** of $100 AWS credits (Secrets Manager ~$0.40/mo, alarms ~$0.10/mo each; remaining services pennies or free tier).
 
 ---
 
@@ -217,22 +283,20 @@ Both engines are pure, deterministic TypeScript modules in `@fog/core` with **no
 
 | Aspect | Engine v1 (`packages/core/src/engine.ts`) | Engine v2 (`packages/core/src/engineV2.ts`) |
 |---|---|---|
-| **Status** | **Frozen** source of truth for Simulator & Scenario Lab | Used by **Live trains (beta)** (set `RISK_ENGINE_LIVE=v1` to fall back) |
+| **Status** | **Frozen** source of truth for Simulator & Scenario Lab | Used by **Live trains (beta)** (kill switch: `RISK_ENGINE_LIVE=v1`) |
 | **Parameters** | Heuristic `DEFAULT_PARAMS` | Fitted `paramsV2.json` (`v2-cnb-winter-2021-2025`, 403 chains) |
-| **Mean delay** | `observed + driftPerMin * fog * minsLeft` | `a + b*x + c*Δ` (plus partial-pooled local chain offset when `Δ >= 120` min) |
+| **Mean delay** | `observed + driftPerMin * fog * minsLeft` | `a + b*x + c*Δ` (plus partial-pooled chain offset when `Δ >= 120` min) |
 | **Uncertainty (σ)** | `fog * sqrt(σ₀² + stalenessCoef² * stale + horizonCoef² * minsLeft)` | `e^ℓ * Δ^p * (1 + max(0, x))^q` with partial-pooling variance term |
 | **No live report** | `delay = 0`, `staleMin = 120`, `quality = 'none'` | Historical prior (`mean = 97.34 min`, `sd = 165.15 min`), `quality = 'none'` |
 | **Connection `P`** | `Φ(slack / sqrt(σA² + σB²))` | `Φ(slack / sqrt(σA² + σB² - 2ρσAσB))` (`ρ = 0` currently) |
 | **Departures** | Train 2 delay floored at `0` (never departs early) | Train 2 delay floored at `0` |
-| **Final states** | `DONE`, `MISSED`, `BROKEN` stop evaluation & close trip | Same |
 
-**Hysteresis (`advance()`) & blind-data guard (shared by v1 & v2):**
+**Hysteresis (`advance()`) & blind-data guard:**
 - Thresholds: `SAFE` `P >= 0.85`, `WATCH` `P >= 0.60`, `AT_RISK` `P >= 0.25`, else `LIKELY_MISSED`.
-- **Blind-data guard:** If either leg is `blind` (`> 30 min` old) or `none`, `SAFE` is downgraded to `WATCH` unless `P >= 0.98`.
-- **No flapping:** Worsening transitions apply immediately and emit **one** alert; improving requires exceeding the target floor by `+0.05` (`upgradeMargin`) for `2` consecutive evaluations (`upgradeStreak`).
+- If either leg is `blind` (`> 30 min` old) or `none`, `SAFE` is downgraded to `WATCH` unless `P >= 0.98`.
+- Worsening applies immediately and emits **one** alert; improving requires exceeding the target floor by `+0.05` (`upgradeMargin`) for `2` consecutive checks (`upgradeStreak`).
 
-**Backtest headline (from [`docs/ENGINE_V2.pdf`](./docs/ENGINE_V2.pdf)):**  
-Fitted on winters 2021–22 to 2024–25 (`70,382` pairs, `12,045` runs, `134` trains at `CNB`) and evaluated on the unseen winter 2025–26 (`37,523` pairs):
+**Backtest headline ([`docs/ENGINE_V2.pdf`](./docs/ENGINE_V2.pdf)):** Fitted on winters 2021–22 to 2024–25 (`70,382` pairs, `134` trains at `CNB`) and scored on unseen winter 2025–26 (`37,523` pairs):
 
 | Metric | v1 (`fog = 1`) | v2 (`C2`) | Better |
 |---|---:|---:|---|
@@ -259,15 +323,18 @@ Defined in [`packages/core/src/scenarios.ts`](./packages/core/src/scenarios.ts) 
 
 ## API contract
 
-All responses are JSON. Errors use `{ "error": { "code": string, "message": string } }`. CORS is enabled (`*`). Request bodies over **8 KB** are rejected with `413 PAYLOAD_TOO_LARGE`.
+All responses are JSON. Errors use `{ "error": { "code": string, "message": string } }`. CORS is enabled (`*`). Request bodies over **8 KB** return `413 PAYLOAD_TOO_LARGE`.
 
-| Method & Path | Body / Params | Response |
+| Method & Path | Body / Query | Response |
 |---|---|---|
 | `GET /meta` | — | `200 { runtime, scenarios[], stations[], trains[], defaults, notice, liveModeLabel, liveEnabled }` |
 | `POST /trips` | `{ legA: { train, station, schedArrival, runStartDate? }, legB: { train, station, schedDeparture, runStartDate? }, transferMin, fog?, scenarioId?, simSpeed?, email?, dataSource?, mode? }` | `201 { tripId }` (also runs initial evaluation; live trips validate route & dates) |
 | `GET /trips/{id}` | — | `200 { trip, assessment, alternatives, events[], simNow, mode, dataSource, engine, model, paramsVersion?, paramSourceA?, paramSourceB?, nextRefreshAt?, liveAlternatives?, liveAlternativesNote?, sources, debug? }` |
-| `POST /trips/{id}/evaluate` | — | Same payload as `GET /trips/{id}` after a fresh evaluation (live bypass throttled to once per 2 min per trip) |
+| `POST /trips/{id}/evaluate` | — | Same as `GET /trips/{id}` after a fresh evaluation (live cache bypass throttled to once per 2 min per trip) |
 | `DELETE /trips/{id}` | — | `204` (sets trip `CLOSED` and removes `gsi1pk`/`gsi1sk`) |
+| `GET /live/{train}` *(deployed on `aws-deploy`)* | `?station=CNB&side=arrival\|departure[&date=YYYY-MM-DD]` | `200 { ok, query, source, live, data, quota?, attempts, error? }` (`400` / `404` / `502`) |
+
+**Live router behavior (`GET /live/{train}` on AWS):** tries **RailRadar → RailCore → S3 DataMeet timetable**. Results are cached in DynamoDB for **10 minutes**; cooldowns skip a failing source for **10 min** (on 401/403/429) or **1 min** (on timeout/5xx). Daily caps in DynamoDB: **15 RailRadar** and **60 RailCore** calls.
 
 **Validation (`zod` in `services/backend/src/api.ts`):**
 - Train ID: 3–6 digits (`/^\d{3,6}$/`)
@@ -275,22 +342,23 @@ All responses are JSON. Errors use `{ "error": { "code": string, "message": stri
 - `fog`: `0.5` to `2.0`
 - `schedArrival` / `schedDeparture`: ISO datetime with explicit offset (e.g., `+05:30` or `Z`)
 - `runStartDate` (optional, live): `YYYY-MM-DD`
-- `legB.schedDeparture` must be `>= legA.schedArrival - 120 min`
-- Live trips additionally reject `NOT_ON_ROUTE`, `DATE_MISMATCH`, `INVALID_CONNECTION_ORDER`, and `INVALID_CONNECTION_WINDOW` (`> 12 h`)
+- `legB.schedDeparture >= legA.schedArrival - 120 min`
 
 ---
 
 ## DynamoDB single-table schema
 
-Defined in `packages/core/src/schema.ts` and `services/backend/src/db.ts`. Table name: `FogTable`, billing: `PAY_PER_REQUEST`, TTL attribute: `ttl` (epoch seconds, `createdAt + 7 days`).
+Defined in `packages/core/src/schema.ts` and `services/backend/src/db.ts`. Table: `FogTable`, billing: `PAY_PER_REQUEST`, TTL attribute: `ttl` (`createdAt + 7 days`).
 
 | Item | `pk` | `sk` | Key Attributes |
 |---|---|---|---|
-| **Trip** | `TRIP#<tripId>` | `META` | `status` (`ACTIVE`/`CLOSED`), `legA`, `legB`, `transferMin`, `fog`, `scenarioId`, `simStart`, `simSpeed`, `state`, `improveStreak`, `lastAssessment`, `lastAlternatives`, `version`, `email?`, `mode`, `dataSource`, `engine`, `lastLiveRecordA/B?`, `lastSourceA/B?`, `lastDebugA/B?`, `liveAlternatives?`, `gsi1pk` (`ACTIVE` while active, removed on close), `gsi1sk` (`<createdAt>#<tripId>`), `ttl` |
+| **Trip** | `TRIP#<tripId>` | `META` | `status`, `legA`, `legB`, `transferMin`, `fog`, `scenarioId`, `simStart`, `simSpeed`, `state`, `improveStreak`, `lastAssessment`, `lastAlternatives`, `version`, `email?`, `mode`, `dataSource`, `engine`, `lastLiveRecordA/B?`, `lastSourceA/B?`, `lastDebugA/B?`, `liveAlternatives?`, `gsi1pk` (`ACTIVE` when open), `gsi1sk`, `ttl` |
 | **Event** | `TRIP#<tripId>` | `EVT#<epochMs13>#<seq4>` | `id`, `at`, `from`, `to`, `prob`, `reasons[]`, `notified`, `ttl` |
+| **Live cache** *(AWS)* | `LIVE#<source>:<train>` | `CACHE` | Shared 10-minute cached live lookup result |
+| **Live quota** *(AWS)* | `LIVECAP#<source>#<date>` | `COUNT` | Shared daily call counter (`15` RailRadar / `60` RailCore) |
 
 - **GSI1:** `gsi1pk` (HASH) / `gsi1sk` (RANGE), projection `ALL`. The checker queries `gsi1pk = ACTIVE` (limit `200`), never `Scan`.
-- **Optimistic locking:** State updates and `EVT#` inserts run inside a single `TransactWriteCommand` conditioned on `version = :expectedVer`, preventing duplicate alerts on overlapping runs.
+- **Optimistic locking:** State updates and `EVT#` inserts run inside `TransactWriteCommand` conditioned on `version = :expectedVer`.
 
 ---
 
@@ -304,52 +372,32 @@ Defined in `packages/core/src/schema.ts` and `services/backend/src/db.ts`. Table
 │     ├─ engine.test.ts           # FROZEN v1 test suite
 │     ├─ engineV2.ts              # Fitted risk engine v2 (assessV2, projectV2, chainKey)
 │     ├─ paramsV2.json            # Fitted parameters (v2-cnb-winter-2021-2025, 403 chains)
-│     ├─ engineV2.test.ts         # v2 tests
 │     ├─ scenarios.ts             # 5 deterministic simulator scenarios
 │     ├─ timetable.ts             # Sample fog-belt corridor timetable (CNB, NDLS, LKO, PRYJ, GZB)
 │     ├─ virtualClock.ts          # virtualNow() helper
 │     ├─ schema.ts                # FogTable key/GSI/TTL constants
-│     ├─ types.ts                 # Shared API, trip, observation, LiveLegRecord types
-│     └─ index.ts                 # Package barrel export
+│     └─ types.ts                 # Shared API, trip, observation, LiveLegRecord types
 ├─ services/backend/              # @fog/backend — Node 22, esbuild, AWS SDK v3
-│  ├─ template.yaml               # AWS SAM template (FogTable, HttpApi, ApiFunction, CheckerFunction, AlertTopic)
+│  ├─ template.yaml               # AWS SAM template
 │  ├─ samconfig.toml              # SAM deploy config (stack: fog-mode, region: ap-south-1)
 │  ├─ env.local.json              # LocalStack overrides for SAM local start-api
 │  └─ src/
 │     ├─ api.ts                   # HTTP API v2 router + zod validation + CORS
 │     ├─ checker.ts               # Shared evaluateTrip() + EventBridge runCheckerTick()
 │     ├─ db.ts                    # DynamoTripStore + MemoryTripStore
-│     ├─ alerts.ts                # SnsAlertNotifier + NoopAlertNotifier + message formatter
-│     └─ provider/
-│        ├─ sim.ts                # Deterministic SimProvider (default)
-│        ├─ live.ts               # LiveProvider wrapper (never falls back to sim)
-│        ├─ railcore.ts           # RailCore client, slim parser, adaptive cache, breaker, daily cap
-│        ├─ railcoreBoard.ts      # Station board parser + 10-min cache for live alternatives
-│        └─ types.ts              # TrainProvider interface & toLeg()
+│     ├─ alerts.ts                # SnsAlertNotifier + message formatter
+│     └─ provider/                # sim.ts, live.ts, railcore.ts, railcoreBoard.ts, types.ts
 ├─ apps/web/                      # @fog/web — Vite + React 18 + TypeScript + Tailwind CSS
 │  ├─ vite.config.ts              # Requires VITE_API_URL on build; dev proxy /api -> :3000
 │  └─ src/
 │     ├─ pages/                   # HomePage (/), TripPage (/t/:id), LabPage (/lab), HowPage (/how, /about)
 │     ├─ components/              # StatusHero, FogTimeline (SVG), FreshnessChips, AlternativesCard, LiveAlternativesCard, EventLog, HowItWorksPanel
-│     └─ lib/                     # api.ts (with dev mock), format.ts (IST formatting), mode.tsx
-├─ scripts/
-│  ├─ dev-api.ts                  # Zero-Docker local Node API + 5s checker loop (:8787)
-│  ├─ local-up.ts                 # Starts LocalStack via docker compose and waits for health
-│  ├─ local-init.ts               # Idempotently creates FogTable, AlertTopic, EventBridge rule
-│  ├─ local-api-node.ts           # Local Node HTTP server wrapping api.ts against LocalStack (:3000)
-│  ├─ checker-loop.ts             # Local 1-min scheduler invoking checker.ts
-│  ├─ live-fetch.ts               # CLI tester for one RailCore train query
-│  ├─ smoke.ts                    # End-to-end API smoke test with per-call latency
-│  ├─ sync-api-url.ts             # Writes apps/web/.env.production from CloudFormation outputs
-│  └─ deploy-web.ts               # Builds apps/web, zips dist, uploads to Amplify Hosting
-├─ docs/
-│  ├─ ENGINE_V2.pdf               # Full technical reference for fitted engine v2
-│  ├─ LIVE_RAILCORE.md            # RailCore field mapping & design decisions
-│  └─ TODAY.md                    # Live-mode rollout plan & prompt log
+│     └─ lib/                     # api.ts, format.ts (IST formatting), mode.tsx
+├─ scripts/                       # local-up, local-init, local-api-node, checker-loop, live-fetch, smoke, sync-api-url, deploy-web
+├─ docs/                          # ENGINE_V2.pdf, LIVE_RAILCORE.md, TODAY.md
 ├─ docker-compose.yml             # LocalStack container on network `fog-net` (:4566)
-├─ record-demo.mjs                # Playwright scripted demo recorder
-├─ DEPLOYMENT.md                  # Cloud deployment guide
-├─ HowToRunTheDemo.md             # Zero-Docker walkthrough guide
+├─ Deployment steps.md            # Production AWS deployment runbook (branch: aws-deploy)
+├─ DEPLOYMENT.md                  # Core AWS SAM + Amplify deployment guide
 ├─ AGENTS.md                      # Engineering rules & architecture spec
 └─ PREMORTEM.md                   # Failure modes, mitigations & video script
 ```
@@ -358,25 +406,27 @@ Defined in `packages/core/src/schema.ts` and `services/backend/src/db.ts`. Table
 
 ## Environment variables
 
-Root `.env` is read by `scripts/local-api-node.ts` and `scripts/live-fetch.ts` (never committed).
+Root `.env` is gitignored and never printed or committed. In AWS production, `RAILRADAR_API_KEY` and `RAILCORE_API_KEY` live in **Secrets Manager** (`fog-mode/live-api-keys`).
 
-| Variable | Default | Used by | Purpose |
-|---|---|---|---|
-| `LOCALSTACK_AUTH_TOKEN` | — | `docker-compose.yml` | Auth token for `localstack/localstack:latest` |
-| `RAILCORE_API_KEY` | — | `api.ts`, `railcore.ts`, `live-fetch.ts` | Enables **Live trains (beta)** mode |
-| `RAILCORE_BASE_URL` | `https://ir.railcore.tech/v1` | `railcore.ts` | Override RailCore API base URL |
-| `RAILCORE_QUOTA_FILE` | `.data/railcore-quota.json` | `railcore.ts`, `live-fetch.ts` | Disk path for daily 80-call quota counter |
-| `FOG_RUNTIME` | `aws` (`local` in local scripts) | `api.ts`, `db.ts` | Switches AWS SDK endpoint config & UI runtime badge |
-| `FOG_PROVIDER` | `sim` | `provider/index.ts` | Global default provider (`sim` or `live`) |
-| `RISK_ENGINE_LIVE` | `v2` | `api.ts` | Kill switch (`v1` forces live trips to use engine v1) |
-| `TABLE_NAME` | `FogTable` | `db.ts` | DynamoDB table name |
-| `TOPIC_ARN` | — | `alerts.ts` | SNS topic ARN for email alerts |
-| `LOCAL_AWS_ENDPOINT` / `AWS_ENDPOINT_URL` | `http://localstack:4566` / `http://localhost:4566` | `db.ts`, `local-init.ts` | LocalStack endpoint override |
-| `AWS_REGION` | `ap-south-1` | `db.ts`, `sync-api-url.ts`, `deploy-web.ts` | Target AWS region |
-| `PORT` | `3000` | `local-api-node.ts` | HTTP listening port |
-| `VITE_API_URL` | *(required on prod build)* | `apps/web` | Backend API base URL (unset in dev → browser mock) |
-| `AMPLIFY_APP_ID` / `AMPLIFY_BRANCH` | — / `main` | `deploy-web.ts` | Optional Amplify auto-upload target |
-| `STACK_NAME` | `fog-mode` | `sync-api-url.ts` | CloudFormation stack name |
+| Variable | Default | Purpose |
+|---|---|---|
+| `RAILRADAR_API_KEY` | — | RailRadar API key (stored in Secrets Manager on AWS) |
+| `RAILCORE_API_KEY` | — | RailCore API key (enables Live mode; stored in Secrets Manager on AWS) |
+| `OPS_EMAIL` | — | Recipient email for `Fog Mode Ops` SNS alarms and AWS Budgets |
+| `LOCALSTACK_AUTH_TOKEN` | — | Auth token for LocalStack (`docker-compose.yml`) |
+| `FOG_RUNTIME` | `aws` (`local` in local scripts) | Switches AWS SDK endpoint config & UI runtime badge |
+| `FOG_PROVIDER` | `sim` | Global default provider (`sim` or `live`) |
+| `RISK_ENGINE_LIVE` | `v2` | Kill switch (`v1` forces live trips to use engine v1) |
+| `RAILCORE_BASE_URL` | `https://ir.railcore.tech/v1` | Override RailCore API base URL |
+| `RAILCORE_QUOTA_FILE` | `.data/railcore-quota.json` | Local disk path for daily 80-call quota counter |
+| `TABLE_NAME` | `FogTable` | DynamoDB table name |
+| `TOPIC_ARN` | — | SNS topic ARN for trip email alerts |
+| `LOCAL_AWS_ENDPOINT` / `AWS_ENDPOINT_URL` | `http://localstack:4566` / `http://localhost:4566` | LocalStack endpoint override |
+| `AWS_REGION` | `ap-south-1` | Target AWS region |
+| `PORT` | `3000` | Local API HTTP port (`local-api-node.ts`) |
+| `VITE_API_URL` | *(required on prod build)* | Backend API base URL |
+| `AMPLIFY_APP_ID` / `AMPLIFY_BRANCH` | — / `main` | Amplify deployment target |
+| `STACK_NAME` | `fog-mode` | CloudFormation stack name |
 
 ---
 
@@ -384,50 +434,41 @@ Root `.env` is read by `scripts/local-api-node.ts` and `scripts/live-fetch.ts` (
 
 | Command | Description |
 |---|---|
-| `npm run test` | Run all Vitest unit & integration tests (`core`, `backend`, `scripts`) |
+| `npm run verify` | Full gate: `test` + `typecheck` + `build` + `verify:sam` |
+| `npm run test` | Run all Vitest test suites |
 | `npm run typecheck` | Run `tsc --noEmit` across all workspaces |
 | `npm run build` | Build all workspaces (`core`, `backend` esbuild, `web` Vite) |
-| `npm run verify:sam` | Run `sam validate --lint` inside `services/backend` |
-| `npm run verify` | Full gate: `test` + `typecheck` + `build` + `verify:sam` |
-| `npm run local:up` | Start LocalStack via `docker compose up -d` and wait for healthcheck |
-| `npm run local:init` | Idempotently create LocalStack `FogTable`, `AlertTopic`, and EventBridge rule |
-| `npm run local:api` | Start local Node API backed by LocalStack on `:3000` (supports Simulated & Live) |
-| `npm run local:api:sam` | Start SAM CLI local API in Docker on `:3000` (`--docker-network fog-net`) |
+| `npm run verify:sam` | Run `sam validate --lint` in `services/backend` |
+| `npm run live:secret` *(aws-deploy)* | Store `RAILRADAR_API_KEY` & `RAILCORE_API_KEY` in Secrets Manager |
+| `npm run timetable:index` *(aws-deploy)* | Build DataMeet timetable index JSON |
+| `npm run deploy:api:live` *(aws-deploy)* | Build & deploy full AWS stack with `OpsEmail` parameter |
+| `npm run timetable:upload` *(aws-deploy)* | Gzip & upload timetable index to S3 |
+| `npm run sync:api-url` | Write `apps/web/.env.production` from CloudFormation outputs |
+| `npm run aws:amplify` *(aws-deploy)* | Create or reuse Amplify app with SPA rewrite rule |
+| `npm run deploy:web` | Build `apps/web`, package zip, upload to Amplify Hosting |
+| `npm run aws:budget -- <email>` *(aws-deploy)* | Create `fog-mode-credits` budget alerts (`$25 / $50 / $80`) |
+| `npm run smoke -- <API_URL>` | Smoke-test core `/meta` & `/trips` endpoints with latency |
+| `npm run smoke:live -- <API_URL>` *(aws-deploy)* | Smoke-test `/live/{train}` cache & validation |
+| `npm run local:up` | Start LocalStack and wait for healthcheck |
+| `npm run local:init` | Idempotently create LocalStack `FogTable`, `AlertTopic`, EventBridge rule |
+| `npm run local:api` | Start local Node API backed by LocalStack on `:3000` |
+| `npm run local:api:sam` | Start SAM CLI local API in Docker on `:3000` |
 | `npm run local:checker` | Run local 1-minute checker loop against LocalStack |
 | `npm run local:web` | Start Vite dev server pointed at `http://localhost:3000` |
-| `npm run tunnel:web` | Start Vite dev server using relative `/api` proxy (forwards to `:3000`) |
-| `npm run local:smoke` | Run `scripts/smoke.ts` against `http://localhost:3000` |
+| `npm run local:smoke` | Run `smoke.ts` against `http://localhost:3000` |
 | `npm run local:inspect` | Print AWS CLI commands to inspect LocalStack resources |
 | `npm run local:down` | Stop LocalStack (`docker compose down`) |
 | `npm run live:fetch -- <train> <YYYY-MM-DD> <station>` | Fetch & print one slim RailCore live record from CLI |
-| `npm run deploy:api` | Build backend and run `sam build && sam deploy` |
-| `npm run sync:api-url` | Write `apps/web/.env.production` from CloudFormation stack outputs |
-| `npm run deploy:web` | Build `apps/web`, package zip, and optionally upload to Amplify Hosting |
-| `npm run smoke -- <API_URL>` | Run end-to-end smoke check with latency timings |
 
 ---
 
 ## Testing & verification
 
-Run the full quality gate from the repository root:
-
 ```bash
 npm run verify
 ```
 
-This runs:
-1. `vitest run` — engine v1 & v2 tests, virtual clock, scenarios, API validation, RailCore parser/cache/breaker/quota, station board parser, LocalStack init idempotency, and end-to-end `dense-fog` replay.
-2. `npm run typecheck --workspaces --if-present` — strict TypeScript checks across `@fog/core`, `@fog/backend`, and `@fog/web`.
-3. `npm run build --workspaces --if-present` — TypeScript build, `esbuild` Lambda bundles, and Vite production build (`VITE_API_URL` required).
-4. `cd services/backend && sam validate --lint` — CloudFormation/SAM template validation.
-
-**Smoke test any running API:**
-
-```bash
-npm run smoke -- http://localhost:3000
-```
-
-Tests `GET /meta`, `POST /trips`, `POST /trips/:id/evaluate`, `GET /trips/:id`, and `DELETE /trips/:id` and prints latency per request.
+Runs `vitest run`, `tsc --noEmit` across all workspaces, production builds (`@fog/core`, `@fog/backend`, `@fog/web`), and `sam validate --lint`.
 
 ---
 
@@ -435,14 +476,18 @@ Tests `GET /meta`, `POST /trips`, `POST /trips/:id/evaluate`, `GET /trips/:id`, 
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `VITE_API_URL is required for production builds` | Missing env var when running `vite build` | Run `npm run sync:api-url` or pass `VITE_API_URL=<url>`. |
-| **Live trains (beta)** button disabled | `RAILCORE_API_KEY` is missing or empty | Add `RAILCORE_API_KEY=...` to root `.env` and restart `npm run local:api`. |
-| `live quota reached today` | Hit the 80/day safety cap | Counter resets at midnight IST; tracked in `.data/railcore-quota.json`. |
-| **Docker not running** during `local:up` | Docker Desktop / daemon stopped | Start Docker Desktop (with WSL 2 backend on Windows) before running `npm run local:up`. |
+| `npm ci` → `Cannot read properties of null (reading 'location')` | npm workspaces bug | Run `npm install` instead. |
+| `deploy:api:live` → `ROLLBACK_COMPLETE` | Earlier first deploy failed | Inspect failed events with CloudFormation; ask a human before deleting the stack. |
+| `smoke:live` `502` with `RAILRADAR_API_KEY not set` | Secret missing or stale container | Re-run `npm run live:secret`, wait 1 min, retry `smoke:live`. |
+| `smoke:live` `failed:401` | Wrong API key in `.env` | Fix `.env`, re-run `npm run live:secret`, wait 10 min (cooldown). |
+| `smoke:live` `daily call cap reached` | Hit 15 RailRadar / 60 RailCore cap | Normal quota protection; fallback source should still answer. |
+| `datameet` failed with `NoSuchKey` | Timetable not uploaded to S3 | Run `npm run timetable:upload`. |
+| `deploy:web` → `VITE_API_URL is missing` | `sync:api-url` skipped | Run `npm run sync:api-url` first. |
+| `deploy:web` → `Compress-Archive` error on Windows | PowerShell missing from Git Bash `PATH` | Run `npm run deploy:web` from PowerShell with `$env:AMPLIFY_APP_ID='<id>'`. |
+| Site `/lab` returns `404` | Amplify SPA rewrite rule missing | Re-run `npm run aws:amplify` (or add `/<*>` → `/index.html` `200`). |
+| `aws:budget` → `AccessDenied` | IAM lacks billing permissions | Create budget manually in Billing & Cost Management console (see `Deployment steps.md` step 16). |
 | LocalStack auth error | Missing/invalid `LOCALSTACK_AUTH_TOKEN` | Set `LOCALSTACK_AUTH_TOKEN` in `.env`, or pin `image: localstack/localstack:4.12` in `docker-compose.yml`. |
-| Port `3000`, `4566`, or `5173` already in use | Stale server or container | Stop the conflicting process or run `npm run local:down`. |
-| SAM local Lambda can't reach LocalStack | Not on `fog-net` or using `localhost` | Use `npm run local:api:sam` (`--docker-network fog-net`) and keep `http://localstack:4566` in `services/backend/env.local.json`. |
-| CloudFormation `ROLLBACK_COMPLETE` | First deploy failed | Inspect the first failed event in AWS Console, run `sam delete --stack-name fog-mode --region ap-south-1`, fix, and redeploy. |
+| Docker not running (`local:up`) | Docker Desktop stopped | Start Docker Desktop (WSL 2 on Windows) before `npm run local:up`. |
 
 ---
 
@@ -451,19 +496,19 @@ Tests `GET /meta`, `POST /trips`, `POST /trips/:id/evaluate`, `GET /trips/:id`, 
 - **Simulated default:** Default trips use deterministic scenarios over a sample timetable (`CNB`, `NDLS`, `LKO`, `PRYJ`, `GZB`). Live accuracy is never claimed for simulated trips.
 - **Engine v1 parameters are heuristic:** `DEFAULT_PARAMS` in `engine.ts` are hand-picked, not calibrated to historical delays.
 - **Engine v2 is fitted to `CNB` winters only:** `paramsV2.json` was trained on Dec–Feb 2021–2025 runs arriving at Kanpur Central (`CNB`). Outside that corridor or season, predictions extrapolate (and the UI shows a warning badge).
-- **Independence assumption:** Both engines currently assume Train 1 and Train 2 delays are independent (`ρ = 0`), though shared fog widens both bands in v1.
-- **Unofficial live feed:** RailCore data is unofficial, sparse (`reported` stations can be hours apart), and may be delayed or wrong. Station board alternatives do **not** show catch probabilities because their delays are projections rather than upstream reports.
-- **Local scheduler emulation:** In local mode, `scripts/checker-loop.ts` invokes `checker.ts` directly rather than LocalStack EventBridge triggering a Lambda container.
-- **No auth & no SMS:** Trips are addressed by unguessable 14-char `nanoid` IDs with API Gateway throttling and 8 KB body limits. Alerts are in-app (primary) and SNS email (optional; requires recipient confirmation).
+- **Independence assumption:** Both engines assume Train 1 and Train 2 delays are independent (`ρ = 0`), though shared fog widens both bands in v1.
+- **Unofficial live feeds:** RailRadar and RailCore are unofficial, rate-limited, and may be delayed or wrong. Station board alternatives do **not** show catch probabilities.
+- **No auth & no SMS:** Trips use unguessable 14-char `nanoid` IDs with API Gateway throttling and 8 KB body limits. Alerts are in-app (primary) and SNS email (optional; requires recipient confirmation).
 
 ---
 
 ## Further reading
 
-- [`DEPLOYMENT.md`](./DEPLOYMENT.md) — Step-by-step AWS cloud deployment (`ap-south-1`) and Amplify Hosting setup.
+- [`Deployment steps.md`](./Deployment%20steps.md) — Exact step-by-step runbook used for the real AWS production deployment (`aws-deploy`).
+- [`DEPLOYMENT.md`](./DEPLOYMENT.md) — Core AWS SAM + Amplify deployment guide.
 - [`docs/ENGINE_V2.pdf`](./docs/ENGINE_V2.pdf) — Full mathematical specification, fitting pipeline, and backtest results for Engine v2.
 - [`docs/LIVE_RAILCORE.md`](./docs/LIVE_RAILCORE.md) — Real RailCore payload analysis and observation rules.
-- [`PREMORTEM.md`](./PREMORTEM.md) — Failure modes, engineering safeguards, and demo script.
+- [`PREMORTEM.md`](./PREMORTEM.md) — Failure modes, engineering safeguards, and video script.
 - [`AGENTS.md`](./AGENTS.md) — Frozen-engine rule, architecture spec, and repo conventions.
 
 ---
