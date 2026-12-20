@@ -1,6 +1,6 @@
 # Model Plan: calibrated, history-weighted risk estimate
 
-> **Status (19 Dec 2026):** the core module is built. `packages/core/src/engineV2.ts` ships backtest set **C2** (section 3.3) and is documented in [ENGINE_V2.md](ENGINE_V2.md). It is **not wired into the live system**: the checker, API and UI still use v1. The rest of this plan is still a proposal for after the hackathon.
+> **Status (20 Dec 2026):** the core module is built. `packages/core/src/engineV2.ts` ships backtest set **C**, with the local threshold chosen on a validation winter (section 3.3). It reproduces the Python backtest (parity check) and is documented in [ENGINE_V2.md](ENGINE_V2.md). It is **not wired into the live system**: the checker, API and UI still use v1. The rest of this plan is still a proposal for after the hackathon.
 > `packages/core/src/engine.ts` is frozen (AGENTS.md golden rule 1), so implementing this needs explicit human approval.
 > The plan is to build it as a separate `engineV2.ts` and compare it with the current engine on the same historical data.
 >
@@ -43,10 +43,13 @@ Every source in the guide was checked: link reachability, licence and terms, and
 | Source | Finding | Action |
 |---|---|---|
 | NOAA GHCNh, Kanpur Chakeri (`INI0000VICX`) | Downloads work, but only ~50 visibility readings a month (11 so far in Dec 2026). | Too sparse for labels. Estimate Kanpur from Delhi + Lucknow. |
-| RailRadar API | Up; returns `401 API Key is required` without a key. Free tier is 500 calls/month, non-commercial. **History only 30 days back** (`403 HISTORICAL_NOT_INCLUDED`). Terms forbid bulk redistribution or a competing data service. | Best option for **logging live data going forward**. Get written permission to store and train on it first. |
+| RailRadar API | Up; returns `401 API Key is required` without a key. Free tier is 500 calls/month and 30/min, non-commercial. **History only 30 days back** (`403 HISTORICAL_NOT_INCLUDED`). Terms forbid bulk redistribution or a competing data service. **Connected 20 Dec:** key in git-ignored `.env`; `services/backend/src/provider/railradar.ts` maps `/v1/trains/{no}/live` to our `Observation` shape (observed/GPS reports only, never RailRadar's predictions); local dev route `GET /dev/live/:train?station=CNB&side=arrival\|departure`. | Best option for **logging live data going forward**. Get written permission to store and train on it first. Not wired into the deployed checker yet (needs an async provider interface: approval). |
+| RailCore API (`ir.railcore.tech/v1`) | Added 20 Dec. Free plan 500 requests/month, 100/day, 60/min, "evaluation and personal projects only"; paid from ₹699/month for commercial use. Live endpoint takes `?date=` (the run's start date). Each stop has `timing_basis` (`reported` / `predicted` / `estimated` / `scheduled` / `cancelled`). `services/backend/src/provider/railcore.ts` maps it to our `Observation` shape (reported times only). On 12004 on 20 Dec it gave the same report as RailRadar (3 min late at 09:25 IST, same timestamp), so both likely read the same upstream feed. | Second live source and cross-check for RailRadar. Check its Developer API Terms before storing anything. |
 | Loko API (`lokox.devh.in`) | Health check OK, no auth. Docs forbid server-side automation without approval, but offer free partnerships. | Ask them for a partnership; it's a free alternative to RailRadar. |
-| RailKit | Terms: may not "create historical datasets … analytics warehouses"; long-term retention prohibited. | ❌ Do not use for calibration. |
-| eTrain, RailYatri, RunningStatus | RunningStatus returns 403 to scripts; all three forbid or don't permit automated collection. | ❌ Manual spot-checks only. |
+| RailKit | Terms: may not "create historical datasets … analytics warehouses"; long-term retention prohibited. Tested 20 Dec with our key: REST returns `403 Missing SDK signature headers. To use the API, please upgrade your plan.` The free key only works through their signed Node SDK; plain REST needs a paid plan. | ❌ Do not use for calibration. Not connected (paid). |
+| eTrain, RailYatri, RunningStatus | RunningStatus returns 403 to scripts; all three forbid or don't permit automated collection. Re-checked 20 Dec: RunningStatus puts a Cloudflare bot challenge on every page. eTrain's robots.txt allows crawling, and its public history page has ~30 days of daily per-station delays, but Tripozo's terms say copied content may not be used "for any other purpose". | ❌ Manual spot-checks only. A scraper for eTrain exists (`research/scrape_etrain.py`) but is on hold until Tripozo gives written permission. |
+| trainspnrstatus.com | Checked 20 Dec. robots.txt allows pages, but the Terms of Service say "any automated scraping, data extraction, or commercial reselling of the information provided on our pages without written consent is strictly prohibited". | ❌ Not scraped. Manual look-ups only. |
+| datameet/railways (GitHub) | Checked 20 Dec. CC0. 2016 snapshot: 8,990 stations with coordinates, 5,208 trains, 417k schedule rows. No delays; times may be out of date (12004 leaves NDLS at 06:15 there vs 06:10 now). | ✅ Timetable fallback in the live-data router (`LIVE_DATA_ROUTER.md`); also useful for user-added routes. Not for calibration. |
 | Kaggle rxydenxd | Needs a Kaggle login; pjay-in already includes a cleaned copy. | Only needed for runs with delays over 12 h. |
 | RTI request (guide p.3) | Not tested; it takes weeks. | File the Kanpur pilot request (Dec 2025 – Jan 2026). |
 
@@ -140,7 +143,7 @@ C uses partial pooling with no hard gates: τ = 0.47 (in σ units), λ median 0.
 
 **Calibration** (does a predicted X% connection succeed X% of the time?)
 
-The C column comes from the first backtest run on 19 Dec. C is deterministic, but the saved output prints reliability only for A and C2 (C2 is in section 3.3).
+The C column comes from the first backtest run on 19 Dec. C is deterministic, so a re-run gives the same numbers. The saved output prints reliability under the label "C2", which is identical to C because the selected threshold is 0 (section 3.3).
 
 | Predicted | A: actually made | C: actually made |
 |---|---|---|
@@ -160,24 +163,22 @@ The C column comes from the first backtest run on 19 Dec. C is deterministic, bu
 | 4–6 h | 27.8 (28%) | 24.7 (87%) | **23.2** (82%) |
 | 6–12 h | 44.2 (29%) | 38.6 (84%) | **33.7** (75%) |
 
-### 3.3 Shipped set C2: local corrections only from 2 h out
+### 3.3 Shipped set: C, with the local threshold chosen on a validation winter (20 Dec 2026)
 
-The per-horizon results above show that local corrections hurt at short horizons (bias about −9 min in the last 2 h). **C2** is C, except that local corrections apply only when Δ ≥ 120 min; below that it uses B+ with σ × √(1 + (1−λ)τ²). This is the set in `packages/core/src/paramsV2.json`. Source: [`research/results/backtest_2025-26_output.txt`](research/results/backtest_2025-26_output.txt).
+**History.** On 19 Dec a variant "C2" used local corrections only when Δ ≥ 120 min, because the per-horizon table above showed local corrections adding about −9 min of bias in the last 2 h. It scored slightly better than C on the test winter (Brier 0.1149 vs 0.1154). But the 120-min cutoff was chosen *after* looking at those test results, so the gain was not trustworthy.
 
-| Metric (test winter) | C | **C2** |
-|---|---|---|
-| Bias (min) | −5.5 | −4.3 |
-| MAE / RMSE (min) | 35.3 / 50.6 | 35.3 / 50.6 |
-| CRPS (min) | 24.90 | **24.84** |
-| 80% range contains actual | 77.1% | 77.8% |
-| Brier | 0.1154 | **0.1149** |
-| Missed despite SAFE | 3.8% | 4.0% |
-| Made despite LIKELY_MISSED | 12.9% | 12.6% |
-| CRPS at 5–30 min | 8.36 | **6.65** |
+**Clean selection.** `backtest.py` now fits on winters 2021-22..2023-24 (39,476 pairs) and scores candidate thresholds on the **2024-25 validation winter** (30,906 pairs). The test winter is not used for this step.
 
-C2 calibration (predicted → actually made): 2% → 5%, 15% → 27%, 25% → 41%, 55% → 68%, 85% → 86%, 98% → 97%.
+| Threshold (min) | 0 | 30 | 60 | 90 | 120 | 180 | 240 | never local |
+|---|---|---|---|---|---|---|---|---|
+| Validation Brier | **0.1088** | 0.1089 | 0.1093 | 0.1098 | 0.1102 | 0.1104 | 0.1098 | 0.1219 |
+| Validation CRPS (min) | **22.48** | 22.51 | 22.63 | 22.72 | 22.83 | 22.90 | 22.84 | 25.33 |
 
-**Caveat:** the 120-min cutoff was chosen *after* seeing these test-winter results, so C2's small gain over C is slightly optimistic. Confirm it on another held-out winter.
+**0 min wins: local corrections always apply.** The 120-min rule did not hold up on a winter it wasn't tuned on. The shipped parameters (`localMinDeltaMin = 0`) are therefore model **C**, with the test-winter metrics in section 3.2: Brier **0.1154**, CRPS 24.90, 80% coverage 77.1%, missed despite SAFE 3.8%. Source: [`research/results/backtest_2025-26_output.txt`](research/results/backtest_2025-26_output.txt).
+
+**TypeScript parity.** [`research/parity.ts`](research/parity.ts) runs `engineV2.ts` over all 37,523 test cases. Means agree within 0.05 min and σ within 0.035% wherever the TS floor and the clamp to "now" don't apply. Test metrics: Brier 0.1154 in both, CRPS 24.886 (TS) vs 24.900 (Python), 80% coverage 0.7707 vs 0.7706. The first run of this check found a real bug: the TS engine applied the mean floor before the local offset. That is now fixed and covered by a regression test. Output: [`research/results/parity_2025-26_output.txt`](research/results/parity_2025-26_output.txt).
+
+**No-data prior.** This is now quantile-matched because delays are skewed: centre 38 min (median), σ 79 min ((p84 − p16)/2), instead of mean/sd 97 ± 165. It applies to the feeder only. An onward train with no report is assumed on time, so a silent Train 2 no longer adds slack.
 
 #### What the backtest shows
 
@@ -383,9 +384,12 @@ Start with the rules above: they are explainable and easy to debug. Once enough 
 - [ ] **Rewrite section 5** to the reviewed design: one hierarchical model, Δ as a continuous input, `(1−λ)·τ²` instead of κ, gates only for going beyond the data and old fits, less local weight at short horizons.
 - [ ] **Confidence intervals:** bootstrap the backtest metrics by run.
 - [ ] **Calibrate the parameters** from historical data (section 6, steps 2–7).
-- [x] **Local and global parameter sets, basic version** (backtest set C2 in `engineV2.ts`): shrinkage weight `λ`, extra variance `(1−λ)·τ²`, local only when Δ ≥ 120 min, `paramSource` shown in `reasons[]`. Not yet: the corridor level of the fallback ladder, and a per-train/per-station no-data prior (currently one pooled value: mean 97.3, sd 165.2 min).
-- [x] **v2 core module** (19 Dec 2026): `packages/core/src/engineV2.ts` + `paramsV2.json` + 17 tests, exported from `@fog/core`. See [ENGINE_V2.md](ENGINE_V2.md).
-- [ ] **Wire v2 in behind a flag** (needs approval): pass the reporting station on each leg (`chain`); switch the web app's direct `assess()` calls; add a v2 `rankAlternatives`; use the trip's `fog` setting; replay the demo scenarios; add a test that the TS engine reproduces the Python C2 numbers.
+- [x] **Local and global parameter sets, basic version** (backtest set C in `engineV2.ts`): shrinkage weight `λ`, extra variance `(1−λ)·τ²`, local threshold chosen on a validation winter (→ 0, always local), `paramSource` shown in `reasons[]`. Not yet: the corridor level of the fallback ladder, and a per-train/per-station no-data prior (currently one pooled, quantile-matched value: 38 ± 79 min).
+- [x] **v2 core module** (19–20 Dec 2026): `packages/core/src/engineV2.ts` + `paramsV2.json` + 24 tests, exported from `@fog/core`. Includes `rankAlternativesV2`, an unfitted `fog` multiplier, and "onward train with no report = on time". See [ENGINE_V2.md](ENGINE_V2.md).
+- [x] **TS ↔ Python parity check** (`research/parity.ts`): matches; found and fixed the floor-order bug.
+- [x] **Threshold leakage removed:** the threshold is chosen on the 2024-25 validation winter (section 3.3).
+- [ ] **Wire v2 in behind a flag** (needs approval): pass the reporting station on each leg (`chain`); switch the web app's direct `assess()` calls; replay the demo scenarios (v2's wider σ makes SAFE rarer, so the demo story changes).
+- [ ] **Fit fog** from visibility labels, replacing the unfitted multiplier.
 - [ ] **Live logging pilot:** request storage and training rights from RailRadar or a Loko partnership; file the RTI pilot request for Kanpur.
 - [ ] **User-extendable stations and routes:** users can add stations, routes and train data by supplying a data file. This must be very easy, with a documented format and validation that gives clear error messages.
 - [ ] **Format-fixing system prompt:** ship a system prompt (an LLM helper) that turns a user's data into the required format when it doesn't match, and runs it through the same validation before it is accepted.

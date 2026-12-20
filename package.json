@@ -30,6 +30,7 @@
     "sync:api-url": "tsx scripts/sync-api-url.ts",
     "deploy:web": "tsx scripts/deploy-web.ts",
     "smoke": "tsx scripts/smoke.ts",
+    "timetable:index": "tsx scripts/build-timetable-index.ts",
     "verify:sam": "cd services/backend && sam validate --lint",
     "verify": "npm run test && npm run typecheck && npm run build && npm run verify:sam"
   },
