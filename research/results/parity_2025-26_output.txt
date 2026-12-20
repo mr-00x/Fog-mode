@@ -1,7 +1,0 @@
-engineV2 params v2-cnb-winter-2021-2025, localMinDeltaMin=0
-rows: 37,523 | TS floor active (Python mean < min(0, x)): 333 | clamped to now: 113
-row agreement where no floor/clamp: max |mean diff| = 0.0505 min, max relative sigma diff = 0.035%
-test-winter metrics            TS engineV2   Python C2
-  CRPS (min)                       24.886      24.900
-  80% coverage                     0.7707      0.7706
-  Brier (connection)               0.1154      0.1154
