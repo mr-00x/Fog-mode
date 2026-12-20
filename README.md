@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/fog-mode-banner.svg" alt="Fog Mode: will you make your connection?" width="100%">
+<img src="docs/fog-mode-banner.svg" alt="Fog Mode: will you make your connection?" width="100%">
 
 # Fog Mode
 
