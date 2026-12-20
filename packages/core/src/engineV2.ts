@@ -3,26 +3,40 @@
  *
  * v1 (`engine.ts`) stays the source of truth for the checker, API and UI. v2 is an additive module
  * with the same assess() shape, so the two can be compared and later switched behind a flag.
- * Background, data and backtest: MODEL_PLAN.md section 3.2 and MODEL_V2_BRIEF.md.
+ * Background, data and backtest: ENGINE_V2.md, MODEL_PLAN.md section 3 and MODEL_V2_BRIEF.md.
  *
  * Model, per leg, from the last report (delay x, made at observedAt). Δ = minutes from that report
  * to the event (arrival/departure at the transfer station):
- *   mean  = intercept + delayCoef·x + deltaCoef·Δ            (floored at min(0, x); departures at 0)
- *   sigma = e^logScale · Δ^deltaExp · (1 + max(0, x))^delayExp
- * Local chain correction (report station > transfer station), partial pooling, only when Δ ≥ localMinDeltaMin:
+ *   mean  = intercept + delayCoef·x + deltaCoef·fog·Δ        (floored at min(0, x); departures at 0)
+ *   sigma = fog · e^logScale · Δ^deltaExp · (1 + max(0, x))^delayExp
+ * Local chain correction (report station > transfer station), partial pooling, when Δ ≥ localMinDeltaMin
+ * (0 in the shipped params: chosen on the 2024-25 validation winter, so local corrections always apply):
  *   mean  += offset·sigma
  *   sigma *= √(scale² + (1 − λ)·τ²)
- * Otherwise (unknown chain or short horizon): sigma *= √(1 + (1 − λ)·τ²), with λ = 0 for unknown chains.
- * No report: mean and sd of the historical delay (noData).
+ * Otherwise (unknown chain or below the threshold): sigma *= √(1 + (1 − λ)·τ²), with λ = 0 for unknown chains.
+ * No report: feeder gets the historical prior (quantile-matched centre and sd); onward train is assumed on time.
  * Connection: slack ~ N(μB − μA − transfer, σA² + σB² − 2ρσAσB), P(holds) = Φ(slack/σ).
+ * fog (default 1) is NOT fitted: it scales drift and sigma like v1 so the trip's fog setting still has an effect,
+ * and paramSource says "not fitted" whenever it is not 1.
  *
- * Fitted on winters 2021-22..2024-25 for trains through Kanpur Central (CNB); validated on 2025-26.
+ * Fitted on winters 2021-22..2024-25 for trains through Kanpur Central (CNB); tested on 2025-26.
  * Outside that corridor and season these values are an extrapolation. paramSource only flags it partly:
  * unknown chains show "global", and only Δ beyond the fitted range is marked explicitly.
- * Not used yet: the trip's fog setting (Params.fog), a per-train no-data prior, ρ (0 until fitted).
+ * Not fitted yet: a per-train no-data prior, ρ (0 until fitted from real two-train pairs), fog.
  */
 
-import { DEFAULT_PARAMS, phi, type Assessment, type Disruption, type Leg, type Params, type Quality, type State } from './engine';
+import {
+  DEFAULT_PARAMS,
+  phi,
+  type Alternative,
+  type Assessment,
+  type Candidate,
+  type Disruption,
+  type Leg,
+  type Params,
+  type Quality,
+  type State,
+} from './engine';
 import fitted from './paramsV2.json';
 
 const MIN = 60_000;
@@ -41,8 +55,9 @@ export interface ParamsV2 {
   sigma: { logScale: number; deltaExp: number; delayExp: number };
   deltaRangeMin: [number, number]; // Δ range seen in the fit; Δ is clamped to it and flagged outside it
   tau: number; // how much chains differ from global, in units of sigma
-  localMinDeltaMin: number; // local corrections only at or beyond this horizon (they hurt in the last 2 h)
-  noData: { mean: number; sd: number }; // historical delay at the transfer station, used when a leg has no report
+  localMinDeltaMin: number; // local corrections only at or beyond this horizon (min); shipped value chosen on a validation winter
+  noData: { mean: number; sd: number }; // historical delay at the transfer station (quantile-matched), used when the feeder has no report
+  fog: number; // trip fog multiplier as in v1 (1 = as fitted on winter data). NOT fitted: scales drift and sigma like v1
   chains: Record<string, ChainParamsV2>; // key: `${reportStation}>${transferStation}`, e.g. "ALJN>CNB"
   rho: number; // correlation between the two legs' errors; 0 until fitted from real two-train pairs
   states: Pick<Params, 'freshMaxMin' | 'blindAfterMin' | 'staleCapMin' | 'noObsStaleMin' | 'safeMin' | 'watchMin' | 'riskMin' | 'blindSafeMin'>;
@@ -55,7 +70,8 @@ export const DEFAULT_PARAMS_V2: ParamsV2 = {
   deltaRangeMin: [fitted.deltaRangeMin[0], fitted.deltaRangeMin[1]],
   tau: fitted.tau,
   localMinDeltaMin: fitted.localMinDeltaMin,
-  noData: fitted.noData,
+  noData: { mean: fitted.noData.mean, sd: fitted.noData.sd },
+  fog: 1,
   chains: fitted.chains as Record<string, ChainParamsV2>,
   rho: 0,
   states: {
@@ -106,13 +122,15 @@ export function projectV2(leg: LegV2, now: number, isDeparture: boolean, p: Para
   const floorDep = (d: number): number => (isDeparture ? Math.max(0, d) : d);
 
   if (!has) {
-    const delay = floorDep(p.noData.mean);
+    // Feeder (arrival): historical prior. Onward train (departure): assume on time. A later onward train would
+    // add slack and make the connection look safer than we know it is, so that side gets no benefit of the doubt.
+    const delay = isDeparture ? 0 : p.noData.mean;
     return {
       time: Math.max(leg.scheduled + delay * MIN, now),
-      sigma: p.noData.sd,
+      sigma: p.noData.sd * p.fog,
       staleMin: p.states.noObsStaleMin,
       quality: 'none',
-      source: 'history (no live report)',
+      source: (isDeparture ? 'no live report (assumed on time)' : 'history (no live report)') + (p.fog !== 1 ? `, fog ×${p.fog} (not fitted)` : ''),
     };
   }
 
@@ -125,17 +143,14 @@ export function projectV2(leg: LegV2, now: number, isDeparture: boolean, p: Para
   const delta = clamp(rawDelta, lo, hi);
   const outside = rawDelta > hi;
 
-  let mean = p.mean.intercept + p.mean.delayCoef * x + p.mean.deltaCoef * delta;
-  // Training data records early arrivals as 0, so the fit cannot see below 0: never predict earlier than that.
-  mean = Math.max(mean, Math.min(0, x));
-  mean = floorDep(mean);
-  const base = Math.exp(p.sigma.logScale) * delta ** p.sigma.deltaExp * (1 + Math.max(0, x)) ** p.sigma.delayExp;
+  let mean = p.mean.intercept + p.mean.delayCoef * x + p.mean.deltaCoef * p.fog * delta;
+  const base = p.fog * Math.exp(p.sigma.logScale) * delta ** p.sigma.deltaExp * (1 + Math.max(0, x)) ** p.sigma.delayExp;
 
   const local = leg.chain ? p.chains[leg.chain] : undefined;
   let sigma: number;
   let source: string;
   if (local && delta >= p.localMinDeltaMin) {
-    mean = floorDep(Math.max(mean + local.offset * base, Math.min(0, x)));
+    mean += local.offset * base;
     sigma = base * Math.sqrt(local.scale ** 2 + (1 - local.lambda) * p.tau ** 2);
     source = `local ${leg.chain} (λ=${local.lambda.toFixed(2)})`;
   } else {
@@ -143,7 +158,11 @@ export function projectV2(leg: LegV2, now: number, isDeparture: boolean, p: Para
     sigma = base * Math.sqrt(1 + (1 - lambda) * p.tau ** 2);
     source = local ? `global (${leg.chain}: under ${p.localMinDeltaMin} min, local not used)` : leg.chain ? `global (${leg.chain} has no history)` : 'global';
   }
+  // Floor once, after the local correction (matches the backtest). Training data records early arrivals as 0,
+  // so the fit cannot see below 0: never predict earlier than that. Departures never early (as in v1).
+  mean = floorDep(Math.max(mean, Math.min(0, x)));
   if (outside) source += `, beyond fitted range (${hi} min)`;
+  if (p.fog !== 1) source += `, fog ×${p.fog} (not fitted)`;
 
   return {
     time: Math.max(leg.scheduled + mean * MIN, now),
@@ -231,4 +250,40 @@ export function assessV2(a: LegV2, b: LegV2, transferMin: number, now: number, p
     reasons.push('Live data is too old to call this safe');
   }
   return makeV2(raw, prob, slackMin, sigma, A, B, reasons, p);
+}
+
+/**
+ * v2 of "next services you could take": same inputs and output as v1 rankAlternatives(), but each candidate's
+ * departure is projected with the fitted model (projectV2) and combined with the feeder's v2 sigma.
+ * A candidate with no live report is assumed to leave on time, the same conservative rule as for Train 2.
+ */
+export function rankAlternativesV2(
+  cands: Candidate[],
+  a: Assessment,
+  transferMin: number,
+  now: number,
+  p: ParamsV2 = DEFAULT_PARAMS_V2,
+  opts: { minProb?: number; limit?: number } = {},
+): Alternative[] {
+  const minProb = opts.minProb ?? 0.6;
+  const limit = opts.limit ?? 3;
+  const out: Alternative[] = [];
+  for (const c of cands) {
+    if (c.disruption) continue;
+    const proj = projectV2({ scheduled: c.scheduledDeparture, delayMin: c.delayMin, observedAt: c.observedAt }, now, true, p);
+    const slack = (proj.time - a.predictedArrival) / MIN - transferMin;
+    const sigma = Math.sqrt(Math.max(0, a.sigmaA ** 2 + proj.sigma ** 2 - 2 * p.rho * a.sigmaA * proj.sigma));
+    const prob = sigma < 1e-9 ? (slack >= 0 ? 1 : 0) : phi(slack / sigma);
+    if (prob >= minProb) {
+      out.push({
+        id: c.id,
+        label: c.label,
+        predictedDeparture: proj.time,
+        waitMin: Math.round((proj.time - a.predictedArrival) / MIN),
+        prob,
+        quality: proj.quality,
+      });
+    }
+  }
+  return out.sort((x, y) => x.predictedDeparture - y.predictedDeparture).slice(0, limit);
 }

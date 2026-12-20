@@ -2,7 +2,8 @@
  "version": "v2-cnb-winter-2021-2025",
  "fittedOn": {
   "winters": "2021-22..2024-25 (Dec-Feb)",
-  "validatedOn": "2025-26",
+  "testedOn": "2025-26",
+  "thresholdChosenOn": "2024-25 (fit on 2021-22..2023-24)",
   "source": "huggingface.co/datasets/yadavsaurabh/indian-railways-runs",
   "trains": 134,
   "runs": 12045,
@@ -24,10 +25,13 @@
   720
  ],
  "tau": 0.4742,
- "localMinDeltaMin": 120,
+ "localMinDeltaMin": 0,
  "noData": {
-  "mean": 97.3367,
-  "sd": 165.1521
+  "mean": 38.0,
+  "sd": 79.0,
+  "method": "quantile-matched (median, (p84 - p16) / 2) over CNB arrival delays of all training runs",
+  "rawMean": 97.3367,
+  "rawSd": 165.1521
  },
  "chains": {
   "ABP>CNB": {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { advance, assess, istToEpoch, phi, type Leg } from './engine';
-import { assessV2, chainKey, projectV2, DEFAULT_PARAMS_V2 as P, type LegV2, type ParamsV2 } from './engineV2';
+import { advance, assess, istToEpoch, phi, type Candidate, type Leg } from './engine';
+import { assessV2, chainKey, projectV2, rankAlternativesV2, DEFAULT_PARAMS_V2 as P, type LegV2, type ParamsV2 } from './engineV2';
+import fitted from './paramsV2.json';
 
 const MIN = 60_000;
 const at = (h: number, m = 0): number => istToEpoch('2026-12-18', `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
@@ -13,9 +14,15 @@ describe('engineV2 parameters', () => {
   it('loads the fitted set from paramsV2.json', () => {
     expect(P.version).toMatch(/^v2-/);
     expect(Object.keys(P.chains).length).toBeGreaterThan(400);
-    expect(P.localMinDeltaMin).toBe(120);
+    expect(P.localMinDeltaMin).toBe(fitted.localMinDeltaMin); // chosen on the 2024-25 validation winter (0 = always local)
     expect(P.mean.delayCoef).toBeCloseTo(1.06, 2);
     expect(P.rho).toBe(0);
+    expect(P.fog).toBe(1);
+  });
+
+  it('uses a quantile-matched no-data prior (centre below the skewed raw mean)', () => {
+    expect(P.noData.mean).toBe(fitted.noData.mean);
+    expect(P.noData.mean).toBeLessThan(fitted.noData.rawMean);
   });
 
   it('builds chain keys as REPORT>TRANSFER', () => {
@@ -42,11 +49,33 @@ describe('projectV2 formulas', () => {
     expect(pr.source).toContain(`local ${knownChain}`);
   });
 
-  it('local: not used under 120 min (it hurt accuracy there in the backtest)', () => {
+  it('local: not used below localMinDeltaMin when a threshold is set', () => {
+    const withThreshold: ParamsV2 = { ...P, localMinDeltaMin: 120 };
     const leg: LegV2 = { scheduled: at(10), delayMin: 30, observedAt: at(9, 30), chain: knownChain };
-    const pr = projectV2(leg, at(9, 30), false); // delta = 60
+    const pr = projectV2(leg, at(9, 30), false, withThreshold); // delta = 60
     expect(pr.sigma).toBeCloseTo(baseSigma(60, 30) * Math.sqrt(1 + (1 - known.lambda) * P.tau ** 2), 6);
     expect(pr.source).toContain('local not used');
+  });
+
+  it('applies the floor once, after the local offset (regression: matched the backtest only this way)', () => {
+    const [ch, c] = Object.entries(P.chains).sort((a, b) => b[1].offset - a[1].offset)[0];
+    const leg: LegV2 = { scheduled: at(10), delayMin: 10, observedAt: at(9, 10), chain: ch };
+    const pr = projectV2(leg, at(9, 10), false); // delta = 60: global mean is negative here
+    const expected = Math.max(meanOf(60, 10) + c.offset * baseSigma(60, 10), 0);
+    expect((pr.time - leg.scheduled) / MIN).toBeCloseTo(expected, 6);
+  });
+
+  it('fog scales drift and sigma like v1 and is labelled as not fitted', () => {
+    const leg: LegV2 = { scheduled: at(10), delayMin: 30, observedAt: at(8) };
+    const normal = projectV2(leg, at(8), false);
+    const dense = projectV2(leg, at(8), false, { ...P, fog: 1.5 });
+    expect(dense.sigma).toBeCloseTo(normal.sigma * 1.5, 6);
+    expect(dense.time).toBeGreaterThan(normal.time);
+    expect(dense.source).toContain('not fitted');
+    expect(normal.source).not.toContain('fog');
+    const silent = projectV2({ scheduled: at(10) }, at(8), false, { ...P, fog: 1.5 });
+    expect(silent.sigma).toBeCloseTo(P.noData.sd * 1.5, 6);
+    expect(silent.source).toContain('not fitted');
   });
 
   it('staleness is part of delta: an older report gives a wider sigma', () => {
@@ -56,11 +85,18 @@ describe('projectV2 formulas', () => {
     expect(old.quality).toBe('blind');
   });
 
-  it('no report: uses the historical prior and quality none', () => {
+  it('no report, feeder: uses the historical prior and quality none', () => {
     const pr = projectV2({ scheduled: at(10) }, at(8), false);
+    expect((pr.time - at(10)) / MIN).toBeCloseTo(P.noData.mean, 6);
     expect(pr.sigma).toBe(P.noData.sd);
     expect(pr.quality).toBe('none');
     expect(pr.source).toContain('history');
+  });
+
+  it('no report, onward train: assumed on time (a late onward train would add slack we cannot count on)', () => {
+    const pr = projectV2({ scheduled: at(10) }, at(8), true);
+    expect(pr.time).toBe(at(10));
+    expect(pr.source).toContain('assumed on time');
   });
 
   it('never predicts earlier than the data can see (floor at min(0, x)); departures never early', () => {
@@ -126,5 +162,34 @@ describe('assessV2', () => {
   it('works with v1 advance() (same Assessment shape)', () => {
     const t = advance(undefined, assessV2(A, B, 10, at(8)));
     expect(['SAFE', 'WATCH', 'AT_RISK', 'LIKELY_MISSED']).toContain(t.state);
+  });
+});
+
+describe('rankAlternativesV2', () => {
+  const asmt = assessV2({ scheduled: at(10), delayMin: 30, observedAt: at(9) }, { scheduled: at(10, 20), delayMin: 0, observedAt: at(9) }, 10, at(9));
+  const cand = (id: string, h: number, m: number, extra: Partial<Candidate> = {}): Candidate => ({
+    id,
+    label: id,
+    scheduledDeparture: at(h, m),
+    delayMin: 0,
+    observedAt: at(9),
+    ...extra,
+  });
+
+  it('keeps catchable candidates, earliest first, and skips disrupted ones', () => {
+    const alts = rankAlternativesV2([cand('late', 14, 0), cand('early', 12, 0), cand('gone', 11, 0, { disruption: 'CANCELLED' })], asmt, 10, at(9));
+    expect(alts.map((a) => a.id)).toEqual(['early', 'late']);
+    expect(alts.every((a) => a.prob >= 0.6)).toBe(true);
+  });
+
+  it('drops a candidate that leaves before the feeder can plausibly arrive', () => {
+    const alts = rankAlternativesV2([cand('tooSoon', 10, 5)], asmt, 10, at(9));
+    expect(alts).toEqual([]);
+  });
+
+  it('assumes a candidate with no live report leaves on time', () => {
+    const [alt] = rankAlternativesV2([cand('quiet', 13, 0, { delayMin: undefined, observedAt: undefined })], asmt, 10, at(9));
+    expect(alt.predictedDeparture).toBe(at(13));
+    expect(alt.quality).toBe('none');
   });
 });

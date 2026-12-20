@@ -2,9 +2,10 @@
 
 Task: a train reports delay x at an upstream station; Delta minutes later it arrives at CNB with delay y.
 Predict y as Normal(mu, sigma). Fit on winters 2021-22..2024-25, score on winter 2025-26 (unseen).
-Usage: python -I backtest.py <dir with train CSVs> <out dir> [params JSON out]
-The optional third argument writes the fitted set C2 (global B+, local chain corrections only when
-delta >= 120 min) as JSON for packages/core/src/paramsV2.json.
+Usage: python -I backtest.py <dir with train CSVs> <out dir> [params JSON out] [test rows CSV out]
+The optional third argument writes the fitted set C2 (global B+, local chain corrections only beyond a
+threshold chosen on the 2024-25 validation winter) as JSON for packages/core/src/paramsV2.json.
+The optional fourth argument writes the test winter's cases with the Python C2 predictions, for research/parity.ts.
 """
 import json
 import glob
@@ -58,6 +59,72 @@ def describe(df):
 
 print("TRAIN (winters 2021-22..2024-25):", describe(train))
 print("TEST  (winter 2025-26, unseen):  ", describe(test))
+
+# ---------------------------------------------------------------- 1b. choose the local-correction threshold WITHOUT the test winter
+# Fit on winters 2021-22..2023-24, score candidate thresholds on 2024-25 (validation), pick the best by Brier.
+# The test winter 2025-26 is not used here. (An earlier version picked 120 min after looking at test results.)
+SLACKS = [30, 60, 90, 120, 180]                    # hypothetical onward train leaves CNB S min after feeder's scheduled arrival
+TRANSFER = 10
+
+
+def fit_c(df):
+    """Fit global B+ and per-chain partial-pooling corrections on df. Returns a dict of fitted pieces."""
+    Xf = np.column_stack([np.ones(len(df)), df.x, df.delta])
+    cf, *_ = np.linalg.lstsq(Xf, df.y, rcond=None)
+    res = df.y - Xf @ cf
+    F = np.column_stack([np.ones(len(df)), np.log(df.delta), np.log1p(df.x)])
+    th0 = np.zeros(3); th0[0] = np.log(res.std())
+    th = optimize.minimize(lambda t: np.sum(F @ t + 0.5 * (res / np.exp(F @ t)) ** 2), th0, method="Nelder-Mead",
+                           options={"maxiter": 20000, "xatol": 1e-6, "fatol": 1e-6}).x
+    sg = np.exp(F @ th)
+    rr = res / sg
+    gg = pd.DataFrame({"chain": df.chain.values, "r": rr.values}).groupby("chain").r.agg(["mean", "var", "count"])
+    gg = gg[gg["count"] >= 2]
+    s2 = np.average(gg["var"], weights=gg["count"] - 1)
+    t2 = max(1e-6, np.average((gg["mean"] - np.average(gg["mean"], weights=gg["count"])) ** 2, weights=gg["count"]) - np.mean(s2 / gg["count"]))
+    gg["lam"] = gg["count"] / (gg["count"] + s2 / t2)
+    gg["off"] = gg["lam"] * gg["mean"]
+    e2 = pd.DataFrame({"chain": df.chain.values, "e2": (rr.values - df.chain.map(gg["off"]).fillna(0).values) ** 2})
+    gg["lsc"] = 0.5 * np.log(e2.groupby("chain").e2.mean())
+    t2s = max(1e-6, np.var(gg["lsc"]) - np.mean(0.5 / gg["count"]))
+    gg["sc"] = np.exp(gg["count"] / (gg["count"] + 0.5 / t2s) * gg["lsc"])
+    return {"coef": cf, "th": th, "tau2": t2, "g": gg}
+
+
+def predict_c2(fit, df, thr):
+    mu = fit["coef"][0] + fit["coef"][1] * df.x.values + fit["coef"][2] * df.delta.values
+    sg = np.exp(fit["th"][0] + fit["th"][1] * np.log(df.delta.values) + fit["th"][2] * np.log1p(df.x.values))
+    gg = fit["g"]
+    off = df.chain.map(gg["off"]).fillna(0).values
+    lam = df.chain.map(gg["lam"]).fillna(0).values
+    sc = df.chain.map(gg["sc"]).fillna(1).values
+    local = df.delta.values >= thr
+    mu_out = np.where(local, mu + off * sg, mu)
+    sg_out = np.where(local, sg * np.sqrt(sc ** 2 + (1 - lam) * fit["tau2"]), sg * np.sqrt(1 + (1 - lam) * fit["tau2"]))
+    return mu_out, sg_out
+
+
+def brier_of(mu, s, y):
+    pp = np.concatenate([stats.norm.cdf((S - TRANSFER - mu) / s) for S in SLACKS])
+    oo = np.concatenate([(y <= S - TRANSFER).astype(float) for S in SLACKS])
+    return np.mean((pp - oo) ** 2)
+
+
+inner_train = train[train.season.between(2021, 2023)].reset_index(drop=True)
+inner_val = train[train.season == 2024].reset_index(drop=True)
+inner_fit = fit_c(inner_train)
+CANDIDATES = [0, 30, 60, 90, 120, 180, 240, 10_000]
+sel = []
+for thr in CANDIDATES:
+    m_, s_ = predict_c2(inner_fit, inner_val, thr)
+    z = (inner_val.y.values - m_) / s_
+    crps_v = np.mean(s_ * (z * (2 * stats.norm.cdf(z) - 1) + 2 * stats.norm.pdf(z) - 1 / np.sqrt(np.pi)))
+    sel.append({"threshold_min": thr, "val_brier": brier_of(m_, s_, inner_val.y.values), "val_crps": crps_v})
+SEL = pd.DataFrame(sel)
+LOCAL_MIN_DELTA = int(SEL.loc[SEL.val_brier.idxmin(), "threshold_min"])
+print(f"\nTHRESHOLD SELECTION (fit 2021-22..2023-24: {len(inner_train):,} pairs; validate 2024-25: {len(inner_val):,} pairs; test winter not used)")
+print(SEL.round(4).to_string(index=False))
+print(f"selected local-correction threshold: {LOCAL_MIN_DELTA} min  (10000 = never use local)")
 
 # ---------------------------------------------------------------- 2. parameter sets
 models = {}
@@ -121,10 +188,8 @@ def model_C(df):
 
 models["C  B+ with local chain corrections (partial pooling)"] = model_C
 
-LOCAL_MIN_DELTA = 120  # minutes; below this, local corrections hurt (bias about -9 min in the last 2 h)
-
-
 def model_C2(df):
+    """C, but local corrections only when delta >= LOCAL_MIN_DELTA (chosen on the validation winter in 1b)."""
     mu_g, sg_g = models["B+ global fitted, sigma also grows with current delay"](df)
     mu_l, sg_l = model_C(df)
     lam = df.chain.map(g["lam"]).fillna(0).values
@@ -134,7 +199,8 @@ def model_C2(df):
     return np.where(use_local, mu_l, mu_g), np.where(use_local, sg_l, sg_short)
 
 
-models["C2 C, but local only when delta >= 120 min"] = model_C2
+C2_NAME = f"C2 C, but local only when delta >= {LOCAL_MIN_DELTA} min"
+models[C2_NAME] = model_C2
 
 # ---------------------------------------------------------------- 3. metrics on unseen test data
 def crps(y, mu, s):
@@ -142,8 +208,6 @@ def crps(y, mu, s):
     return s * (z * (2 * stats.norm.cdf(z) - 1) + 2 * stats.norm.pdf(z) - 1 / np.sqrt(np.pi))
 
 
-SLACKS = [30, 60, 90, 120, 180]                    # hypothetical onward train leaves CNB S min after feeder's scheduled arrival
-TRANSFER = 10
 base = np.mean([(train.y <= S - TRANSFER).mean() for S in SLACKS])
 rows, rel, states, by_delta = [], {}, [], []
 for name, fn in models.items():
@@ -199,9 +263,11 @@ R.to_csv(os.path.join(OUT, "backtest_metrics.csv"))
 # ---------------------------------------------------------------- 4. export fitted set C2 for engineV2
 if len(sys.argv) > 3:
     r4 = lambda v: round(float(v), 4)
+    prior_y = train.drop_duplicates(["train_no", "date"]).y.values
     params = {
         "version": "v2-cnb-winter-2021-2025",
-        "fittedOn": {"winters": "2021-22..2024-25 (Dec-Feb)", "validatedOn": "2025-26",
+        "fittedOn": {"winters": "2021-22..2024-25 (Dec-Feb)", "testedOn": "2025-26",
+                     "thresholdChosenOn": "2024-25 (fit on 2021-22..2023-24)",
                      "source": "huggingface.co/datasets/yadavsaurabh/indian-railways-runs",
                      "trains": int(train.train_no.nunique()), "runs": int(train.groupby(["train_no", "date"]).ngroups),
                      "pairs": int(len(train)), "transferStation": "CNB"},
@@ -210,8 +276,11 @@ if len(sys.argv) > 3:
         "deltaRangeMin": [5, 720],
         "tau": r4(np.sqrt(tau2)),
         "localMinDeltaMin": LOCAL_MIN_DELTA,
-        "noData": {"mean": r4(train.drop_duplicates(["train_no", "date"]).y.mean()),
-                   "sd": r4(train.drop_duplicates(["train_no", "date"]).y.std())},
+        # No-report prior, quantile-matched because delays are right-skewed: centre = median,
+        # sd = half the 16th-84th percentile range (a mean/sd fit puts the centre ~2x too late).
+        "noData": {"mean": r4(np.median(prior_y)), "sd": r4((np.percentile(prior_y, 84) - np.percentile(prior_y, 16)) / 2),
+                   "method": "quantile-matched (median, (p84 - p16) / 2) over CNB arrival delays of all training runs",
+                   "rawMean": r4(np.mean(prior_y)), "rawSd": r4(np.std(prior_y, ddof=1))},
         "chains": {c: {"n": int(row["count"]), "lambda": r4(row["lam"]), "offset": r4(row["off"]), "scale": r4(row["sc"])}
                    for c, row in g.sort_index().iterrows()},
     }
@@ -219,3 +288,14 @@ if len(sys.argv) > 3:
         json.dump(params, fh, indent=1, ensure_ascii=False)
         fh.write("\n")
     print(f"\nwrote {len(params['chains'])} chains -> {sys.argv[3]}")
+    print(f"no-data prior: centre {params['noData']['mean']} min, sd {params['noData']['sd']} min "
+          f"(mean/sd would be {params['noData']['rawMean']} / {params['noData']['rawSd']})")
+
+# ---------------------------------------------------------------- 5. export test cases for the TypeScript parity check
+# research/parity.ts runs packages/core engineV2 over these rows and compares with the Python C2 numbers.
+# Derived from third-party data: write it under research/data/ (git-ignored).
+if len(sys.argv) > 4:
+    mu2, sg2 = model_C2(test)
+    out = test[["train_no", "date", "chain", "x", "y", "delta"]].assign(mu_c2=np.round(mu2, 6), sigma_c2=np.round(sg2, 6))
+    out.to_csv(sys.argv[4], index=False)
+    print(f"wrote {len(out):,} test rows -> {sys.argv[4]}")
