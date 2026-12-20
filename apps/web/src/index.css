@@ -8,7 +8,7 @@
   --fog: 215 27% 78%;
   --fog-alpha: 0.35;
   --text: 220 18% 10%;
-  --muted: 220 12% 24%;
+  --muted: 220 10% 28%;
   --safe: 161 94% 24%;
   --watch: 32 95% 37%;
   --risk: 17 88% 40%;
@@ -20,10 +20,10 @@
   --control-border: 220 6% 50%;
   /* Liquid glass over the background video */
   --glass-tint: 200 85% 94%;
-  --glass-a1: 0.26;
-  --glass-a2: 0.12;
+  --glass-a1: 0.46;
+  --glass-a2: 0.26;
   --glass-rim: 195 100% 97%;
-  --glass-filter: blur(16px) saturate(170%) brightness(1.3);
+  --glass-filter: blur(18px) saturate(170%) brightness(1.16);
   --glass-edge: 0.6;
   --glass-hi: 0.85;
   --glass-shadow: 0.16;
@@ -49,10 +49,10 @@
   --border: 220 8% 34%;
   --control-border: 220 5% 46%;
   --glass-tint: 212 60% 13%;
-  --glass-a1: 0.24;
-  --glass-a2: 0.12;
+  --glass-a1: 0.42;
+  --glass-a2: 0.26;
   --glass-rim: 195 90% 85%;
-  --glass-filter: blur(16px) saturate(160%) brightness(0.6);
+  --glass-filter: blur(18px) saturate(160%) brightness(0.56);
   --glass-edge: 0.22;
   --glass-hi: 0.3;
   --glass-shadow: 0.45;
@@ -147,9 +147,6 @@
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-/* A faint shadow keeps light text crisp where bright snow shows through the dark glass */
-.dark .glass { text-shadow: 0 1px 2px hsl(220 40% 4% / 0.45); }
-
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass { background-image: none; background-color: hsl(var(--surface)); }
 }

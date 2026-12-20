@@ -36,12 +36,12 @@ Glass tokens (also in `index.css`):
 | Token | Light | Dark | Role |
 | --- | --- | --- | --- |
 | glass-tint | 200 85% 94% | 212 60% 13% | Icy blue tint, a gradient from glass-a1 to glass-a2 |
-| glass-a1 / glass-a2 | 0.26 / 0.12 | 0.24 / 0.12 | Tint opacity, top-left to bottom-right |
-| glass-filter | blur 16px, saturate 170%, brightness 1.3 | blur 16px, saturate 160%, brightness 0.6 | Backdrop filter; brightening/darkening is what keeps text readable |
+| glass-a1 / glass-a2 | 0.46 / 0.26 | 0.42 / 0.26 | Tint opacity, top-left to bottom-right |
+| glass-filter | blur 18px, saturate 170%, brightness 1.16 | blur 18px, saturate 160%, brightness 0.56 | Backdrop filter; brightening/darkening is what keeps text readable |
 | glass-rim | 195 100% 97% | 195 90% 85% | Edge, top highlight and sheen colour |
 | scrim / scrim-a | warm white at 0.15 | near-black at 0.3 | Wash over the video |
 
-Text over glass: muted is 220 12% 24% (light) and 220 8% 74% (dark); dark glass adds a faint text shadow. Browsers without `backdrop-filter` get a solid surface instead.
+Text over glass: muted is 220 10% 28% (light) and 220 8% 74% (dark). Browsers without `backdrop-filter` get a solid surface instead.
 
 Dark is the default; the user's choice is saved in `localStorage.fog_theme`. Status is never colour-only: every status shows a word, and the main status also has a Lucide icon. Normal text targets 4.5:1 contrast; control edges and focus rings target 3:1.
 
@@ -75,7 +75,7 @@ Motion is limited to short status entry transitions. No pulsing dots or decorati
 
 ### 20 December 2026: liquid glass + video background
 - `/`, `/lab`, `/how` and a demo trip at 390, 768 and 1440px: no overflow, no text under 12px, all controls at least 44px, video playing.
-- Checked home and trip in both themes at reduced glass opacity. Tests 132 passed, 2 skipped; typecheck clean; build OK (video copied to `dist/media`).
+- Checked home and trip in both themes. Tests 132 passed, 2 skipped; typecheck clean; build OK (video copied to `dist/media`).
 
 ### 20 December 2026: plain restyle (branch ui-refactor)
 - Checked `/`, `/lab`, `/how` and a demo trip at 390, 768 and 1440px with same-origin iframes: no horizontal overflow, no text under 12px, every button, link and input at least 44px tall.
