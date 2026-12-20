@@ -7,9 +7,45 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import type { Alternative, Assessment, State, TripEvent, TripRecord } from '@fog/core';
+import {
+  FOG_TABLE_SCHEMA,
+  type Alternative,
+  type Assessment,
+  type LegDebugSummary,
+  type LegSourceInfo,
+  type LiveAlternative,
+  type LiveLegRecord,
+  type State,
+  type TripEvent,
+  type TripRecord,
+} from '@fog/core';
 
-const ddbClient = new DynamoDBClient({});
+export function buildAwsClientConfig(env: NodeJS.ProcessEnv = process.env): {
+  region: string;
+  endpoint?: string;
+  credentials?: { accessKeyId: string; secretAccessKey: string };
+} {
+  const region = env.AWS_REGION || env.AWS_DEFAULT_REGION || 'ap-south-1';
+  const isLocal = env.FOG_RUNTIME === 'local';
+
+  if (isLocal) {
+    const endpoint = (env.LOCAL_AWS_ENDPOINT || env.AWS_ENDPOINT_URL || 'http://localstack:4566').trim();
+    return {
+      region,
+      endpoint,
+      credentials: {
+        accessKeyId: 'test',
+        secretAccessKey: 'test',
+      },
+    };
+  }
+
+  const endpoint = env.AWS_ENDPOINT_URL?.trim();
+  return endpoint ? { region, endpoint } : { region };
+}
+
+
+const ddbClient = new DynamoDBClient(buildAwsClientConfig());
 const docClient = DynamoDBDocumentClient.from(ddbClient, {
   marshallOptions: { removeUndefinedValues: true },
 });
@@ -25,6 +61,15 @@ export interface CommitEvaluationInput {
   event?: TripEvent;
   eventSeq: number;
   ttl: number;
+  lastLiveRecordA?: LiveLegRecord;
+  lastLiveRecordB?: LiveLegRecord;
+  lastSourceA?: LegSourceInfo;
+  lastSourceB?: LegSourceInfo;
+  lastDebugA?: LegDebugSummary;
+  lastDebugB?: LegDebugSummary;
+  lastLiveRefreshAt?: number;
+  liveAlternatives?: LiveAlternative[];
+  liveAlternativesNote?: string;
 }
 
 export interface TripStore {
@@ -39,6 +84,7 @@ export interface TripStore {
 const pkFor = (tripId: string) => `TRIP#${tripId}`;
 const META_SK = 'META';
 const evtSk = (at: number, seq: number) => `EVT#${String(Math.max(0, Math.round(at))).padStart(13, '0')}#${String(seq).padStart(4, '0')}`;
+const { pk: PK_ATTR, sk: SK_ATTR, gsi1Name: GSI1_NAME, gsi1pk: GSI1_PK, gsi1sk: GSI1_SK } = FOG_TABLE_SCHEMA;
 
 interface DynamoTripItem extends TripRecord {
   pk: string;
@@ -77,7 +123,7 @@ export class DynamoTripStore implements TripStore {
       new PutCommand({
         TableName: this.tableName,
         Item: item,
-        ConditionExpression: 'attribute_not_exists(pk)',
+        ConditionExpression: `attribute_not_exists(${PK_ATTR})`,
       }),
     );
   }
@@ -86,7 +132,7 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new GetCommand({
         TableName: this.tableName,
-        Key: { pk: pkFor(tripId), sk: META_SK },
+        Key: { [PK_ATTR]: pkFor(tripId), [SK_ATTR]: META_SK },
       }),
     );
     if (!res.Item) return null;
@@ -97,7 +143,7 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new QueryCommand({
         TableName: this.tableName,
-        KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+        KeyConditionExpression: `${PK_ATTR} = :pk AND begins_with(${SK_ATTR}, :prefix)`,
         ExpressionAttributeValues: {
           ':pk': pkFor(tripId),
           ':prefix': 'EVT#',
@@ -112,8 +158,8 @@ export class DynamoTripStore implements TripStore {
     const res = await docClient.send(
       new QueryCommand({
         TableName: this.tableName,
-        IndexName: 'GSI1',
-        KeyConditionExpression: 'gsi1pk = :active',
+        IndexName: GSI1_NAME,
+        KeyConditionExpression: `${GSI1_PK} = :active`,
         ExpressionAttributeValues: { ':active': 'ACTIVE' },
         Limit: limit,
       }),
@@ -122,9 +168,27 @@ export class DynamoTripStore implements TripStore {
   }
 
   async commitEvaluation(input: CommitEvaluationInput): Promise<'OK' | 'CONFLICT'> {
+    const setParts = [
+      '#state = :state',
+      'improveStreak = :streak',
+      'lastAssessment = :asmt',
+      'lastAlternatives = :alts',
+      'version = :nextVer',
+    ];
+    if (input.close) setParts.push('#status = :closed');
+    if (input.lastLiveRecordA !== undefined) setParts.push('lastLiveRecordA = :lrA');
+    if (input.lastLiveRecordB !== undefined) setParts.push('lastLiveRecordB = :lrB');
+    if (input.lastSourceA !== undefined) setParts.push('lastSourceA = :srcA');
+    if (input.lastSourceB !== undefined) setParts.push('lastSourceB = :srcB');
+    if (input.lastDebugA !== undefined) setParts.push('lastDebugA = :dbgA');
+    if (input.lastDebugB !== undefined) setParts.push('lastDebugB = :dbgB');
+    if (input.lastLiveRefreshAt !== undefined) setParts.push('lastLiveRefreshAt = :lrAt');
+    if (input.liveAlternatives !== undefined) setParts.push('liveAlternatives = :liveAlts');
+    if (input.liveAlternativesNote !== undefined) setParts.push('liveAlternativesNote = :liveAltsNote');
+
     const updateExpr = input.close
-      ? 'SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer, #status = :closed REMOVE gsi1pk, gsi1sk'
-      : 'SET #state = :state, improveStreak = :streak, lastAssessment = :asmt, lastAlternatives = :alts, version = :nextVer';
+      ? `SET ${setParts.join(', ')} REMOVE ${GSI1_PK}, ${GSI1_SK}`
+      : `SET ${setParts.join(', ')}`;
 
     const exprValues: Record<string, unknown> = {
       ':state': input.nextState,
@@ -134,6 +198,15 @@ export class DynamoTripStore implements TripStore {
       ':nextVer': input.expectedVersion + 1,
       ':expectedVer': input.expectedVersion,
       ...(input.close ? { ':closed': 'CLOSED' } : {}),
+      ...(input.lastLiveRecordA !== undefined ? { ':lrA': input.lastLiveRecordA } : {}),
+      ...(input.lastLiveRecordB !== undefined ? { ':lrB': input.lastLiveRecordB } : {}),
+      ...(input.lastSourceA !== undefined ? { ':srcA': input.lastSourceA } : {}),
+      ...(input.lastSourceB !== undefined ? { ':srcB': input.lastSourceB } : {}),
+      ...(input.lastDebugA !== undefined ? { ':dbgA': input.lastDebugA } : {}),
+      ...(input.lastDebugB !== undefined ? { ':dbgB': input.lastDebugB } : {}),
+      ...(input.lastLiveRefreshAt !== undefined ? { ':lrAt': input.lastLiveRefreshAt } : {}),
+      ...(input.liveAlternatives !== undefined ? { ':liveAlts': input.liveAlternatives } : {}),
+      ...(input.liveAlternativesNote !== undefined ? { ':liveAltsNote': input.liveAlternativesNote } : {}),
     };
 
     const exprNames: Record<string, string> = {
@@ -252,6 +325,15 @@ export class MemoryTripStore implements TripStore {
       lastAlternatives: structuredClone(input.lastAlternatives),
       version: input.expectedVersion + 1,
       status: input.close ? 'CLOSED' : current.status,
+      ...(input.lastLiveRecordA !== undefined ? { lastLiveRecordA: structuredClone(input.lastLiveRecordA) } : {}),
+      ...(input.lastLiveRecordB !== undefined ? { lastLiveRecordB: structuredClone(input.lastLiveRecordB) } : {}),
+      ...(input.lastSourceA !== undefined ? { lastSourceA: structuredClone(input.lastSourceA) } : {}),
+      ...(input.lastSourceB !== undefined ? { lastSourceB: structuredClone(input.lastSourceB) } : {}),
+      ...(input.lastDebugA !== undefined ? { lastDebugA: structuredClone(input.lastDebugA) } : {}),
+      ...(input.lastDebugB !== undefined ? { lastDebugB: structuredClone(input.lastDebugB) } : {}),
+      ...(input.lastLiveRefreshAt !== undefined ? { lastLiveRefreshAt: input.lastLiveRefreshAt } : {}),
+      ...(input.liveAlternatives !== undefined ? { liveAlternatives: structuredClone(input.liveAlternatives) } : {}),
+      ...(input.liveAlternativesNote !== undefined ? { liveAlternativesNote: input.liveAlternativesNote } : {}),
     };
     this.trips.set(input.tripId, updated);
     if (input.event) {

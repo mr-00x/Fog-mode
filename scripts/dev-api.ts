@@ -6,6 +6,15 @@ import { formatAlertMessage, type AlertNotifier } from '../services/backend/src/
 import { runCheckerTick } from '../services/backend/src/checker';
 import { MemoryTripStore } from '../services/backend/src/db';
 import { simProvider } from '../services/backend/src/provider/sim';
+import { createLiveRouter, DEFAULT_ORDER, type SourceName } from '../services/backend/src/provider/liveRouter';
+import type { Side } from '../services/backend/src/provider/railradar';
+
+// Local only: API keys from the git-ignored .env (RAILRADAR_API_KEY, RAILCORE_API_KEY). Missing file = live route disabled.
+try {
+  process.loadEnvFile('.env');
+} catch {
+  /* no .env */
+}
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CHECK_INTERVAL_MS = Number(process.env.CHECK_INTERVAL_MS ?? 5000);
@@ -39,6 +48,28 @@ const CORS_HEADERS = {
   'access-control-allow-headers': 'content-type',
 };
 
+// Dev-only routes (not part of the deployed API contract, AGENTS.md section 6). Guide: LIVE_DATA_ROUTER.md
+//   GET /dev/live/:train?station=CNB&side=arrival|departure[&date=YYYY-MM-DD][&sources=railradar,railcore,datameet]
+//   GET /dev/live-health
+// The router tries the sources in order and always answers in the same envelope.
+const liveRouter = createLiveRouter();
+
+async function handleDevLive(url: URL): Promise<{ status: number; body: unknown }> {
+  const sourcesParam = url.searchParams.get('sources');
+  const order = sourcesParam ? (sourcesParam.split(',').map((s) => s.trim()).filter(Boolean) as SourceName[]) : DEFAULT_ORDER;
+  const result = await liveRouter.lookup(
+    {
+      train: decodeURIComponent(url.pathname.slice('/dev/live/'.length)),
+      station: url.searchParams.get('station') ?? '',
+      side: (url.searchParams.get('side') ?? 'arrival') as Side,
+      date: url.searchParams.get('date') ?? undefined,
+    },
+    order,
+  );
+  const status = result.ok ? 200 : result.error?.code === 'BAD_REQUEST' ? 400 : result.error?.code === 'NOT_FOUND' ? 404 : 502;
+  return { status, body: result };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
   const method = (req.method ?? 'GET').toUpperCase();
@@ -46,6 +77,19 @@ const server = http.createServer(async (req, res) => {
   if (method === 'OPTIONS') {
     res.writeHead(204, CORS_HEADERS);
     res.end();
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/dev/live-health') {
+    res.writeHead(200, { ...CORS_HEADERS, 'content-type': 'application/json' });
+    res.end(JSON.stringify(liveRouter.health(), null, 2));
+    return;
+  }
+
+  if (method === 'GET' && url.pathname.startsWith('/dev/live/')) {
+    const { status, body } = await handleDevLive(url);
+    res.writeHead(status, { ...CORS_HEADERS, 'content-type': 'application/json' });
+    res.end(JSON.stringify(body, null, 2));
     return;
   }
 

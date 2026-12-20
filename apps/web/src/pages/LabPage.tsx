@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { SlidersHorizontal } from 'lucide-react';
 import { assess, DEFAULT_PARAMS, istToEpoch, type Leg } from '@fog/core';
 import { FogTimeline } from '../components/FogTimeline';
 import { FreshnessChips } from '../components/FreshnessChips';
@@ -33,19 +32,17 @@ export default function LabPage() {
 
   return (
     <div className="space-y-5">
+      <Card className="p-5 sm:p-6 space-y-4">
       <div className="space-y-1.5">
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text flex items-center gap-2.5">
-          <SlidersHorizontal className="h-6 w-6 text-accent" aria-hidden="true" />
-          Scenario Lab
-        </h1>
-        <p className="text-sm text-muted max-w-2xl">
-          Runs <code className="text-text">@fog/core</code> directly in your browser with zero backend calls. Drag the
-          data-age slider to see how stale telemetry widens uncertainty and refuses false certainty.
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-text">Scenario Lab</h1>
+        <p className="text-[15px] text-muted max-w-2xl leading-relaxed">
+          Runs the risk engine in your browser, no server needed. Keep the delay fixed and push the report age up: the
+          delay estimate stays the same, but the uncertainty widens and the chance of making the change falls.
         </p>
       </div>
 
-      {/* Quick comparison presets */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted mr-1">Try:</span>
         <Button
           variant="secondary"
           onClick={() => {
@@ -56,7 +53,7 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          1. Fresh feed (15m late, 2m old)
+          15 min late, report 2 min old
         </Button>
         <Button
           variant="secondary"
@@ -68,7 +65,7 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          2. Blind feed (15m late, 45m old)
+          15 min late, report 45 min old
         </Button>
         <Button
           variant="secondary"
@@ -80,9 +77,10 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          3. Dense fog crunch
+          Dense fog, 26 min late
         </Button>
       </div>
+      </Card>
 
       <StatusHero state={assessment.raw} assessment={assessment} simNow={BASE_NOW} trainA="12420" trainB="22434" station="CNB" />
 
@@ -93,7 +91,7 @@ export default function LabPage() {
               <span className="font-medium text-muted">Train 1 delay</span>
               <span className="font-semibold text-text tabular-nums">{delayMin} min</span>
             </div>
-            <Slider min={-10} max={60} step={1} value={[delayMin]} onValueChange={([v]) => setDelayMin(v)} />
+            <Slider min={-10} max={60} step={1} aria-label="Train 1 delay" value={[delayMin]} onValueChange={([v]) => setDelayMin(v)} />
           </div>
 
           <div className="space-y-1">
@@ -101,7 +99,7 @@ export default function LabPage() {
               <span className="font-medium text-muted">Train 1 data age (staleness)</span>
               <span className="font-semibold text-text tabular-nums">{staleMin} min</span>
             </div>
-            <Slider min={0} max={90} step={1} value={[staleMin]} onValueChange={([v]) => setStaleMin(v)} />
+            <Slider min={0} max={90} step={1} aria-label="Train 1 data age" value={[staleMin]} onValueChange={([v]) => setStaleMin(v)} />
           </div>
 
           <div className="space-y-1">
@@ -109,7 +107,7 @@ export default function LabPage() {
               <span className="font-medium text-muted">Fog density multiplier</span>
               <span className="font-semibold text-text tabular-nums">{fog.toFixed(1)}×</span>
             </div>
-            <Slider min={0.5} max={2.0} step={0.1} value={[fog]} onValueChange={([v]) => setFog(v)} />
+            <Slider min={0.5} max={2.0} step={0.1} aria-label="Fog density multiplier" value={[fog]} onValueChange={([v]) => setFog(v)} />
           </div>
 
           <div className="space-y-1">
@@ -117,7 +115,7 @@ export default function LabPage() {
               <span className="font-medium text-muted">Transfer buffer needed</span>
               <span className="font-semibold text-text tabular-nums">{transferMin} min</span>
             </div>
-            <Slider min={3} max={45} step={1} value={[transferMin]} onValueChange={([v]) => setTransferMin(v)} />
+            <Slider min={3} max={45} step={1} aria-label="Transfer buffer needed" value={[transferMin]} onValueChange={([v]) => setTransferMin(v)} />
           </div>
 
           <div className="space-y-1">
@@ -125,7 +123,7 @@ export default function LabPage() {
               <span className="font-medium text-muted">Scheduled connection gap</span>
               <span className="font-semibold text-text tabular-nums">{gapMin} min</span>
             </div>
-            <Slider min={15} max={90} step={5} value={[gapMin]} onValueChange={([v]) => setGapMin(v)} />
+            <Slider min={15} max={90} step={5} aria-label="Scheduled connection gap" value={[gapMin]} onValueChange={([v]) => setGapMin(v)} />
           </div>
         </Card>
 

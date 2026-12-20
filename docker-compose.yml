@@ -1,0 +1,31 @@
+# LocalStack emulation for Fog Mode (DynamoDB, SNS, EventBridge, STS, IAM).
+# AWS SAM CLI runs Lambda functions and HTTP API locally and connects to this container over `fog-net`.
+# Note: If the token route fails, change the image below to `localstack/localstack:4.12`.
+
+services:
+  localstack:
+    image: localstack/localstack:latest
+    container_name: fog-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN}
+      - SERVICES=dynamodb,sns,events,sts,iam
+      - DEBUG=0
+    volumes:
+      - localstack-data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - fog-net
+
+volumes:
+  localstack-data:
+
+networks:
+  fog-net:
+    name: fog-net

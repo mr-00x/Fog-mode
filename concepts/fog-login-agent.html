@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eaf5fb">
+  <title>Fog Mode — Arrival</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; margin: 0; }
+    body { background: #eaf5fb; color: #13334e; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid #2479bd; outline-offset: 3px; }
+
+    .page { position: relative; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 86px 24px 90px; overflow: hidden; }
+    .scene { --reveal: 0; isolation: isolate; position: absolute; inset: 0; min-height: 100%; overflow: hidden; background: #6389a7; }
+    .scene::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(0deg, #081f36e8 0%, #102b43ae 26%, transparent 62%), linear-gradient(180deg, #17385165, transparent 24%); }
+    .landscape-photo, .landscape-clear { position: absolute; inset: 0; background-position: center 55%; background-size: cover; background-repeat: no-repeat; }
+    .landscape-photo { background-image: url("./assets/railway-fog-train-generated.jpg"); }
+    .landscape-clear { background-image: url("./assets/railway-clear-train-generated.jpg"); opacity: var(--reveal); transition: opacity 1250ms ease; }
+    .scene.is-peeking .landscape-clear { opacity: 1; }
+    .sky-wash { position: absolute; inset: 0; z-index: 1; background: linear-gradient(145deg, #4fa4d030 0%, #bfebff0c 42%, transparent 72%); mix-blend-mode: multiply; pointer-events: none; }
+    .fog-video { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left center; pointer-events: none; mix-blend-mode: screen; filter: grayscale(1) saturate(0) contrast(1.08) brightness(.94); opacity: calc(.48 - var(--reveal) * .46); transition: opacity 1100ms ease; animation: fog-pan 24s ease-in-out infinite alternate; }
+    .scene.is-peeking .fog-video { opacity: .02; }
+    @keyframes fog-pan { from { transform: scale(1.08) translateX(-1.5%); } to { transform: scale(1.16) translateX(2.5%); } }
+    .brand { position: absolute; top: 37px; left: clamp(28px, 5.3vw, 88px); z-index: 5; display: flex; gap: 12px; align-items: center; color: #fff; text-decoration: none; font-size: 15px; letter-spacing: .11em; text-transform: uppercase; font-weight: 780; text-shadow: 0 2px 10px #0a294db8; }
+    .brand-mark { display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid #eaf8ff; border-radius: 50%; color: #fff; font-family: Georgia, serif; font-size: 26px; font-weight: 400; line-height: 1; }
+    .peek { position: absolute; z-index: 5; top: 35px; right: clamp(24px,4vw,65px); min-height: 36px; border: 1px solid #e5f6ffbd; border-radius: 100px; padding: 7px 13px; background: #0a345766; color: #fff; backdrop-filter: saturate(1.2); font-size: 11px; font-weight: 750; letter-spacing: .04em; transition: background 220ms, transform 220ms; }
+    .peek:hover { background: #0f5c8fa1; transform: translateY(-2px); }
+    .scene-copy { position: absolute; z-index: 5; left: clamp(28px, 5.3vw, 88px); top: 55%; width: min(25vw, 325px); }
+    .eyebrow { margin: 0 0 14px; color: #bde9ff; font-size: 11px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; }
+    .scene-copy h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.045em; font-size: clamp(38px, 3.8vw, 56px); line-height: 1.02; margin: 0 0 18px; text-wrap: balance; color: #fff; text-shadow: 0 4px 22px #092840bf; }
+    .scene-copy p:last-child { margin: 0; max-width: 440px; color: #e5f4fb; font-size: 15px; line-height: 1.65; text-shadow: 0 2px 12px #092840; }
+    .destination-sign { position: absolute; z-index: 4; top: 17%; left: 79%; transform: translate(-50%, -50%) translateY(calc(14px - var(--reveal) * 14px)); min-width: 194px; padding: 9px 18px 11px; color: #0d4268; background: #fffefaed; border: 1px solid #edf9ff; border-radius: 6px; box-shadow: 0 12px 35px #0c3d5d73; text-align: center; transition: opacity 800ms ease, transform 1000ms ease; opacity: calc(var(--reveal) * .98); }
+    .destination-sign small { display: block; margin-bottom: 4px; color: #1976aa; font-size: 8px; letter-spacing: .22em; text-transform: uppercase; }
+    .destination-sign strong { display: block; white-space: nowrap; font-size: 15px; letter-spacing: .055em; text-transform: uppercase; }
+    .scene-meter { position: absolute; z-index: 5; bottom: 32px; right: 34px; display: flex; align-items: center; gap: 8px; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; text-shadow: 0 2px 12px #092840; }
+    .scene-meter span { width: 24px; height: 2px; background: #d1f0ff; opacity: .42; transition: opacity 400ms ease, box-shadow 400ms ease; }
+    .scene-meter span.on { opacity: 1; box-shadow: 0 0 10px #a8e2ff; }
+    .photo-credit { position: absolute; z-index: 5; bottom: 13px; left: clamp(28px,5.3vw,88px); right: 20px; color: #d5e7f2; font-size: 10px; line-height: 1.4; text-shadow: 0 2px 10px #0c273d; }
+    .photo-credit a { color: inherit; }
+
+    .panel { position: relative; z-index: 6; width: min(100%, 450px); display: flex; flex-direction: column; justify-content: center; padding: clamp(30px, 4vw, 48px); background: #f8fcffed; border: 1px solid #ffffffcf; border-radius: 20px; box-shadow: 0 24px 80px #071c3580, inset 0 1px #fff; backdrop-filter: blur(12px); }
+    .panel-inner { width: 100%; margin: auto; }
+    .panel-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 34px; }
+    .route-label { color: #557992; font-size: 11px; font-weight: 750; letter-spacing: .18em; text-transform: uppercase; }
+    .route-code { color: #176fa8; font: 14px Georgia, serif; letter-spacing: .08em; }
+    .form-kicker { color: #146da4; font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; margin-bottom: 12px; }
+    .panel h2 { margin: 0 0 13px; font: 400 clamp(34px, 3.2vw, 50px)/1.1 Georgia, "Times New Roman", serif; letter-spacing: -.035em; }
+    .intro { max-width: 345px; color: #58748a; font-size: 14px; line-height: 1.6; margin: 0 0 26px; }
+    .progress-head { display: flex; justify-content: space-between; gap: 10px; color: #4c6e85; font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-bottom: 9px; }
+    .progress-head output { color: #146da4; }
+    .progress-track { height: 4px; overflow: hidden; background: #d5e7f1; border-radius: 8px; margin-bottom: 29px; }
+    .progress-fill { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #78bcdf, #126da6); box-shadow: 0 0 16px #71bcdf; transition: width 700ms cubic-bezier(.2,.7,.2,1); }
+    form { display: grid; gap: 20px; }
+    .field { display: grid; gap: 8px; }
+    label { color: #173d5a; font-size: 12px; font-weight: 700; letter-spacing: .025em; }
+    .input-wrap { position: relative; }
+    input, select { width: 100%; min-height: 52px; border: 1px solid #b8d0df; border-radius: 8px; background: #fff; color: #173d5a; padding: 0 15px; transition: border-color 250ms, background 250ms; }
+    input:hover, select:hover { border-color: #6ba2c5; }
+    input:focus, select:focus { background: #f5fbff; border-color: #2179b1; outline: 2px solid #2179b138; outline-offset: 1px; }
+    input::placeholder { color: #708da1; }
+    select { appearance: none; padding-right: 40px; }
+    select:invalid { color: #708da1; }
+    option { color: #173d5a; background: #fff; }
+    .select-chevron { position: absolute; right: 17px; top: 50%; translate: 0 -50%; pointer-events: none; color: #176fa8; font-size: 18px; }
+    .show-password { position: absolute; right: 8px; top: 50%; translate: 0 -50%; padding: 8px; border: 0; color: #146da4; background: transparent; font-size: 11px; font-weight: 800; }
+    .password-field input { padding-right: 68px; }
+    .field-note { color: #658399; font-size: 11px; line-height: 1.45; }
+    .submit { min-height: 54px; margin-top: 7px; border: 1px solid #126a9e; border-radius: 8px; background: #176fa8; color: #fff; font-size: 13px; font-weight: 850; letter-spacing: .035em; display: flex; align-items: center; justify-content: space-between; padding: 0 19px; transition: transform 250ms, box-shadow 250ms, background 250ms; }
+    .submit:hover { transform: translateY(-2px); background: #0e5c91; box-shadow: 0 12px 30px #176fa82b; }
+    .submit span:last-child { font-size: 20px; font-weight: 400; }
+    .form-message { min-height: 18px; color: #145e90; font-size: 12px; margin-top: 4px; }
+    .panel-foot { margin-top: 30px; padding-top: 18px; border-top: 1px solid #c9e0ee; color: #607f94; font-size: 11px; line-height: 1.55; }
+    .panel-foot strong { color: #315e7d; }
+
+    @media (max-width: 1050px) {
+      .page { align-items: flex-start; padding-top: 225px; }
+      .scene-copy { top: 92px; left: 5%; right: 5%; bottom: auto; width: min(60%, 540px); }
+      .scene-copy h1 { font-size: clamp(36px, 5vw, 49px); margin-bottom: 10px; }
+      .scene-copy p:last-child { display: none; }
+      .destination-sign { top: 155px; left: 78%; }
+      .panel { width: min(100%, 480px); }
+    }
+    @media (max-width: 520px) {
+      .page { padding: 215px 16px 78px; }
+      .brand { top: 24px; left: 25px; }
+      .scene-copy { top: 90px; left: 25px; right: 25px; width: auto; }
+      .scene-copy h1 { font-size: clamp(31px, 8.3vw, 38px); line-height: 1.04; }
+      .destination-sign { top: 178px; left: 50%; transform: translate(-50%, -50%) scale(.8); }
+      .scene-meter { display: none; }
+      .peek { top: 25px; right: 20px; font-size: 10px; }
+      .photo-credit { left: 25px; bottom: 10px; font-size: 9px; }
+      .panel { padding: 26px 24px 30px; border-radius: 18px; }
+      .panel-top { margin-bottom: 24px; }
+      .route-label { max-width: 150px; line-height: 1.4; }
+      .panel h2 { font-size: 34px; }
+    }
+    @media (max-width: 390px) {
+      .page { padding-inline: 14px; padding-top: 214px; }
+      .scene-copy { left: 22px; right: 22px; }
+      .scene-copy h1 { font-size: 31px; }
+      .panel { padding-inline: 22px; }
+      .destination-sign { top: 179px; left: 50%; transform: translate(-50%, -50%) scale(.75); }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } .fog-video { display: none; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="scene" id="scene" aria-label="Railway tracks in fog gradually clearing to a sunny view">
+      <div class="landscape-photo" aria-hidden="true"></div><div class="landscape-clear" aria-hidden="true"></div><div class="sky-wash" aria-hidden="true"></div>
+      <video class="fog-video" id="fog-video" autoplay muted playsinline loop preload="metadata" aria-hidden="true" tabindex="-1"><source src="./assets/ground-fog-schoenherr.webm" type="video/webm"></video>
+      <div class="destination-sign" aria-hidden="true"><small>Next stop</small><strong id="station-sign">The way ahead</strong></div>
+      <a class="brand" href="#form"><span class="brand-mark" aria-hidden="true">f</span><span>Fog Mode</span></a>
+      <button class="peek" id="peek" type="button" aria-label="Peek through the fog for two seconds">Peek through fog ↗</button>
+      <div class="scene-copy"><p class="eyebrow">A clearer journey begins here</p><h1>Your next stop<br>is coming into view.</h1><p>Watch the fog lift with every detail. Somewhere ahead, your destination is waiting.</p></div>
+      <div class="scene-meter" aria-hidden="true"><b>Visibility</b><span class="meter-segment"></span><span class="meter-segment"></span><span class="meter-segment"></span></div>
+      <div class="photo-credit">Reference tracks: <a href="https://commons.wikimedia.org/wiki/File:Railway_lost_in_woods_and_morning_fog_(50584342811).jpg" target="_blank" rel="noopener noreferrer">Ted Moravec</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0</a>). Foggy train and clear train scenes: AI edits based on the track reference; headlights appear only in the foggy scene. Moving fog: <a href="https://commons.wikimedia.org/wiki/File:Ground_Fog.webm" target="_blank" rel="noopener noreferrer">Maximilian Schönherr</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, cropped and desaturated overlay).</div>
+    </section>
+
+    <section class="panel" aria-labelledby="form-title">
+      <div class="panel-inner">
+        <div class="panel-top"><span class="route-label">Your journey starts here</span><span class="route-code">01 / 03</span></div>
+        <p class="form-kicker">Welcome back</p>
+        <h2 id="form-title">Find your way through.</h2>
+        <p class="intro">Enter your details and watch the fog lift. Your destination will appear as the path becomes clear.</p>
+        <div class="progress-head"><span>Journey visibility</span><output id="progress-copy" aria-live="polite">Waiting for details</output></div>
+        <div class="progress-track" role="progressbar" aria-label="Journey visibility" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div class="progress-fill" id="progress-fill"></div></div>
+        <form id="form" novalidate>
+          <div class="field"><label for="email">Email address</label><div class="input-wrap"><input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required></div></div>
+          <div class="field"><label for="password">Password</label><div class="input-wrap password-field"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" minlength="6" required><button class="show-password" type="button" id="toggle-password" aria-label="Show password">SHOW</button></div><span class="field-note">At least 6 characters for this visual prototype.</span></div>
+          <div class="field"><label for="destination">Where are you headed?</label><div class="input-wrap"><select id="destination" name="destination" required><option value="" selected disabled>Choose your destination</option><option>Kanpur Central</option><option>Lucknow Charbagh</option><option>New Delhi</option><option>Prayagraj Junction</option></select><span class="select-chevron" aria-hidden="true">⌄</span></div></div>
+          <button class="submit" type="submit"><span>Continue to my journey</span><span aria-hidden="true">↗</span></button>
+          <div class="form-message" id="message" role="status" aria-live="polite"></div>
+        </form>
+        <div class="panel-foot"><strong>Concept preview.</strong> This page demonstrates the visual journey only. No account is created and nothing is sent or saved.</div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const scene = document.getElementById('scene');
+    const form = document.getElementById('form');
+    const email = document.getElementById('email');
+    const password = document.getElementById('password');
+    const destination = document.getElementById('destination');
+    const progress = document.getElementById('progress');
+    const progressFill = document.getElementById('progress-fill');
+    const progressCopy = document.getElementById('progress-copy');
+    const message = document.getElementById('message');
+    const sign = document.getElementById('station-sign');
+    const segments = [...document.querySelectorAll('.meter-segment')];
+    const fogVideo = document.getElementById('fog-video');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function syncVideoMotion() {
+      if (reducedMotion.matches || document.hidden) fogVideo.pause();
+      else fogVideo.play().catch(() => {});
+    }
+    reducedMotion.addEventListener('change', syncVideoMotion);
+    document.addEventListener('visibilitychange', syncVideoMotion);
+    syncVideoMotion();
+
+    function updateScene() {
+      const e = email.value.trim();
+      const emailScore = e ? (email.validity.valid ? 1 : Math.min(e.length / 18, .7)) : 0;
+      const passwordScore = Math.min(password.value.length / 6, 1);
+      const destinationScore = destination.value ? 1 : 0;
+      const completion = (emailScore + passwordScore + destinationScore) / 3;
+      const percent = Math.round(completion * 100);
+      scene.style.setProperty('--reveal', completion.toFixed(3));
+      scene.dataset.complete = String(percent === 100);
+      progress.setAttribute('aria-valuenow', String(percent));
+      progressFill.style.width = `${percent}%`;
+      progressCopy.value = percent === 0 ? 'Waiting for details' : percent === 100 ? 'The way is clear' : `${percent}% clear`;
+      segments.forEach((segment, index) => segment.classList.toggle('on', completion > index / 3 + .12));
+      sign.textContent = destination.value || 'The way ahead';
+      message.textContent = '';
+    }
+
+    [email, password, destination].forEach((field) => {
+      field.addEventListener('input', updateScene);
+      field.addEventListener('change', updateScene);
+    });
+    document.getElementById('toggle-password').addEventListener('click', (event) => {
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      event.currentTarget.textContent = show ? 'HIDE' : 'SHOW';
+      event.currentTarget.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    let peekTimeout;
+    document.getElementById('peek').addEventListener('click', () => {
+      scene.classList.add('is-peeking');
+      clearTimeout(peekTimeout);
+      peekTimeout = setTimeout(() => scene.classList.remove('is-peeking'), 2000);
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!form.checkValidity()) {
+        const firstInvalid = [...form.elements].find((element) => element.willValidate && !element.validity.valid);
+        firstInvalid?.focus();
+        message.textContent = 'Complete all three details to clear the view.';
+        return;
+      }
+      message.textContent = `The way to ${destination.value} is clear. This is a visual prototype; sign-in is not connected.`;
+    });
+    updateScene();
+  </script>
+</body>
+</html>

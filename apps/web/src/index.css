@@ -3,33 +3,62 @@
 @tailwind utilities;
 
 :root {
-  --bg: 214 44% 97%;
+  --bg: 40 14% 96%;
   --surface: 0 0% 100%;
   --fog: 215 27% 78%;
   --fog-alpha: 0.35;
-  --text: 216 48% 11%;
-  --muted: 218 20% 40%;
-  --safe: 161 94% 30%;
+  --text: 220 18% 10%;
+  --muted: 220 10% 28%;
+  --safe: 161 94% 24%;
   --watch: 32 95% 37%;
   --risk: 17 88% 40%;
   --missed: 0 74% 42%;
-  --accent: 201 96% 32%;
-  --border: 215 25% 86%;
+  --accent: 220 18% 12%;
+  --accent-foreground: 40 14% 97%;
+  --train-b: 205 85% 36%;
+  --border: 40 8% 84%;
+  --control-border: 220 6% 50%;
+  /* Liquid glass over the background video */
+  --glass-tint: 200 85% 94%;
+  --glass-a1: 0.46;
+  --glass-a2: 0.26;
+  --glass-rim: 195 100% 97%;
+  --glass-filter: blur(18px) saturate(170%) brightness(1.16);
+  --glass-edge: 0.6;
+  --glass-hi: 0.85;
+  --glass-shadow: 0.16;
+  --scrim: 40 20% 97%;
+  --scrim-a: 0.15;
+  color-scheme: light;
 }
 
 .dark {
-  --bg: 220 49% 8%;
-  --surface: 220 43% 12%;
+  --bg: 220 10% 7%;
+  --surface: 220 9% 10%;
   --fog: 215 27% 65%;
   --fog-alpha: 0.2;
-  --text: 216 45% 94%;
-  --muted: 217 21% 65%;
+  --text: 40 12% 91%;
+  --muted: 220 8% 74%;
   --safe: 158 64% 52%;
   --watch: 43 96% 56%;
   --risk: 27 96% 61%;
   --missed: 0 91% 71%;
-  --accent: 199 95% 74%;
-  --border: 218 30% 21%;
+  --accent: 40 12% 91%;
+  --accent-foreground: 220 10% 8%;
+  --train-b: 199 80% 68%;
+  --border: 220 8% 34%;
+  --control-border: 220 5% 46%;
+  --glass-tint: 212 60% 13%;
+  --glass-a1: 0.42;
+  --glass-a2: 0.26;
+  --glass-rim: 195 90% 85%;
+  --glass-filter: blur(18px) saturate(160%) brightness(0.56);
+  --glass-edge: 0.22;
+  --glass-hi: 0.3;
+  --glass-shadow: 0.45;
+  --scrim: 225 18% 5%;
+  --scrim-a: 0.3;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -41,7 +70,7 @@
     background-color: hsl(var(--bg));
     color: hsl(var(--text));
     min-height: 100vh;
-    overflow-x: hidden;
+    overflow-wrap: break-word;
   }
 }
 
@@ -49,40 +78,79 @@
   font-variant-numeric: tabular-nums;
 }
 
-.fog-backdrop {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  overflow: hidden;
+/* Train numbers, clock times and percentages: fixed-width, like a departure board. */
+.font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.01em;
 }
 
-.fog-layer {
+
+@layer base {
+  :focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 4px; }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button, a, input, select { touch-action: manipulation; }
+  input, select { min-width: 0; border-color: hsl(var(--control-border)) !important; }
+  select option { background: hsl(var(--surface)); color: hsl(var(--text)); }
+  input:focus-visible, select:focus-visible { outline: 2px solid hsl(var(--accent)); }
+}
+.skip-link { position: absolute; top: 8px; left: 16px; z-index: 50; padding: 12px 16px; background: hsl(var(--surface)); transform: translateY(-150%); }
+.skip-link:focus { transform: translateY(0); }
+.page-container { width: 100%; max-width: 1120px; margin-inline: auto; padding-inline: 24px; }
+.home-layout { display: grid; gap: 32px; }
+@media (min-width: 1024px) {
+  .home-layout { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 32px 48px; align-items: start; }
+  .home-intro { position: sticky; top: 96px; }
+  .home-layout > :not(.home-intro) { grid-column: 2; }
+}
+@media (max-width: 639px) {
+  .page-container { padding-inline: 16px; }
+  input, select { font-size: 16px !important; }
+}
+/* ---- Background video + liquid glass ---- */
+.bg-video { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: hsl(var(--bg)); }
+.bg-video video { width: 100%; height: 100%; object-fit: cover; object-position: center 70%; }
+.bg-video::after { content: ''; position: absolute; inset: 0; background: hsl(var(--scrim) / var(--scrim-a)); }
+
+.glass {
+  position: relative;
+  isolation: isolate;
+  background-image: linear-gradient(140deg, hsl(var(--glass-tint) / var(--glass-a1)), hsl(var(--glass-tint) / var(--glass-a2)));
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid hsl(var(--glass-rim) / var(--glass-edge));
+  box-shadow:
+    inset 0 1px 0 hsl(var(--glass-rim) / var(--glass-hi)),
+    inset 0 -1px 0 hsl(var(--glass-rim) / calc(var(--glass-hi) * 0.3)),
+    0 12px 32px -14px hsl(225 30% 5% / var(--glass-shadow));
+}
+/* Soft specular sheen, top-left, like light catching curved glass */
+.glass::before {
+  content: '';
   position: absolute;
-  border-radius: 9999px;
-  filter: blur(72px);
-  opacity: var(--fog-alpha);
-  background: radial-gradient(circle, hsl(var(--fog)) 0%, transparent 70%);
-  animation: fog-drift 28s ease-in-out infinite alternate;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 80% at 0% 0%, hsl(var(--glass-rim) / calc(var(--glass-hi) * 0.28)), transparent 55%);
 }
-
-.fog-layer-2 {
-  animation-duration: 38s;
-  animation-direction: alternate-reverse;
+/* Bright rim that fades around the edge */
+.glass::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(140deg, hsl(var(--glass-rim) / var(--glass-hi)), transparent 35%, transparent 65%, hsl(var(--glass-rim) / calc(var(--glass-hi) * 0.5)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-
-@keyframes fog-drift {
-  0% {
-    transform: translate3d(-4%, -2%, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(5%, 3%, 0) scale(1.08);
-  }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background-image: none; background-color: hsl(var(--surface)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fog-layer,
-  .fog-layer-2 {
-    animation: none;
-  }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

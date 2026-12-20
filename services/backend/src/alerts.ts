@@ -1,7 +1,10 @@
 import { PublishCommand, SNSClient, SubscribeCommand } from '@aws-sdk/client-sns';
 import type { Alternative, Assessment, State, TripRecord } from '@fog/core';
 
-const snsClient = new SNSClient({});
+import { buildAwsClientConfig } from './db';
+
+const snsClient = new SNSClient(buildAwsClientConfig());
+
 
 export interface AlertNotifier {
   subscribeEmail(tripId: string, email: string): Promise<void>;

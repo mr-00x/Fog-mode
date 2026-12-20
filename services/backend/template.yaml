@@ -2,16 +2,31 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Fog Mode - Train connection risk monitor
 
+Parameters:
+  LiveKeysSecretName:
+    Type: String
+    Default: fog-mode/live-api-keys
+    Description: Secrets Manager secret (JSON with RAILRADAR_API_KEY and RAILCORE_API_KEY), created by `npm run live:secret`.
+  OpsEmail:
+    Type: String
+    Default: ''
+    Description: Email for live-data alarms (quota low, lookups failing). Empty = no email subscription.
+
+Conditions:
+  HasOpsEmail: !Not [!Equals [!Ref OpsEmail, '']]
+
 Globals:
   Function:
     Runtime: nodejs22.x
     Architectures:
       - arm64
     MemorySize: 512
+    Tracing: Active
     Environment:
       Variables:
         TABLE_NAME: !Ref FogTable
         TOPIC_ARN: !Ref AlertTopic
+        FOG_RUNTIME: aws
     Tags:
       project: fog-mode
 
@@ -58,6 +73,38 @@ Resources:
         - Key: project
           Value: fog-mode
 
+  TimetableBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - Key: project
+          Value: fog-mode
+
+  OpsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Fog Mode Ops
+      Tags:
+        - Key: project
+          Value: fog-mode
+
+  OpsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasOpsEmail
+    Properties:
+      TopicArn: !Ref OpsTopic
+      Protocol: email
+      Endpoint: !Ref OpsEmail
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -83,8 +130,23 @@ Resources:
     Properties:
       CodeUri: dist/
       Handler: api.handler
-      Timeout: 10
+      Timeout: 30
+      Environment:
+        Variables:
+          LIVE_KEYS_SECRET_ID: !Ref LiveKeysSecretName
+          TIMETABLE_BUCKET: !Ref TimetableBucket
+          TIMETABLE_KEY: timetable_index.json.gz
+          LIVE_CACHE_MS: '600000'
+          LIVE_CAP_RAILRADAR: '15'
+          LIVE_CAP_RAILCORE: '60'
       Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref TimetableBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${LiveKeysSecretName}-*'
         - DynamoDBCrudPolicy:
             TableName: !Ref FogTable
         - SNSPublishMessagePolicy:
@@ -125,6 +187,12 @@ Resources:
             ApiId: !Ref HttpApi
             Path: /meta
             Method: GET
+        GetLive:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /live/{train}
+            Method: GET
         WarmupPing:
           Type: Schedule
           Properties:
@@ -149,6 +217,82 @@ Resources:
           Properties:
             Schedule: rate(1 minute)
 
+  RailRadarQuotaAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fog-mode-railradar-quota-low
+      AlarmDescription: RailRadar has fewer than 50 calls left this month.
+      Namespace: FogMode/Live
+      MetricName: QuotaMonthRemaining
+      Dimensions:
+        - Name: Source
+          Value: railradar
+      Statistic: Minimum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 50
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsTopic
+
+  RailCoreQuotaAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fog-mode-railcore-quota-low
+      AlarmDescription: RailCore has fewer than 10 calls left today.
+      Namespace: FogMode/Live
+      MetricName: QuotaDayRemaining
+      Dimensions:
+        - Name: Source
+          Value: railcore
+      Statistic: Minimum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsTopic
+
+  LiveLookupsFailingAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: fog-mode-live-lookups-failing
+      AlarmDescription: 3 or more live lookups failed on every source within 15 minutes.
+      Namespace: FogMode/Live
+      MetricName: LookupFailed
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsTopic
+
+  LiveDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: fog-mode-live
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {"type": "metric", "x": 0, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "Answers by source (5 min)", "region": "${AWS::Region}", "view": "timeSeries", "stacked": true, "stat": "Sum", "period": 300,
+              "metrics": [["FogMode/Live", "Answers", "Source", "railradar"], ["FogMode/Live", "Answers", "Source", "railcore"], ["FogMode/Live", "Answers", "Source", "datameet"], ["FogMode/Live", "CacheHits", "Source", "railradar"], ["FogMode/Live", "CacheHits", "Source", "railcore"]]}},
+            {"type": "metric", "x": 12, "y": 0, "width": 12, "height": 6, "properties": {
+              "title": "Failures by source (5 min)", "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "stat": "Sum", "period": 300,
+              "metrics": [["FogMode/Live", "Failures", "Source", "railradar"], ["FogMode/Live", "Failures", "Source", "railcore"], ["FogMode/Live", "Failures", "Source", "datameet"], ["FogMode/Live", "LookupFailed"]]}},
+            {"type": "metric", "x": 0, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Upstream latency, ms (average)", "region": "${AWS::Region}", "view": "timeSeries", "stacked": false, "stat": "Average", "period": 300,
+              "metrics": [["FogMode/Live", "LatencyMs", "Source", "railradar"], ["FogMode/Live", "LatencyMs", "Source", "railcore"], ["FogMode/Live", "LatencyMs", "Source", "datameet"]]}},
+            {"type": "metric", "x": 12, "y": 6, "width": 12, "height": 6, "properties": {
+              "title": "Calls left (quota)", "region": "${AWS::Region}", "view": "singleValue", "stat": "Minimum", "period": 86400,
+              "metrics": [["FogMode/Live", "QuotaMonthRemaining", "Source", "railradar"], ["FogMode/Live", "QuotaMonthRemaining", "Source", "railcore"], ["FogMode/Live", "QuotaDayRemaining", "Source", "railcore"]]}}
+          ]
+        }
+
 Outputs:
   ApiUrl:
     Description: Base URL for the HTTP API
@@ -159,3 +303,12 @@ Outputs:
   TopicArn:
     Description: SNS topic ARN for trip alerts
     Value: !Ref AlertTopic
+  TimetableBucketName:
+    Description: S3 bucket holding the gzipped datameet timetable index
+    Value: !Ref TimetableBucket
+  OpsTopicArn:
+    Description: SNS topic for live-data alarms
+    Value: !Ref OpsTopic
+  DashboardUrl:
+    Description: CloudWatch dashboard for live lookups
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=fog-mode-live'

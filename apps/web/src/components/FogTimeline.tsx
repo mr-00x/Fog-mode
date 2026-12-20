@@ -58,7 +58,7 @@ export function FogTimeline({
         <div>
           <h2 className="text-sm font-semibold text-text">Connection & uncertainty band</h2>
           <p className="text-xs text-muted">
-            Shaded halos show ±1σ fog & staleness uncertainty around predicted times.
+            Shaded bands are ±1σ. They widen when reports are older or the fog is thicker.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted tabular-nums">
@@ -67,15 +67,17 @@ export function FogTimeline({
             {trainALabel} (±{Math.round(assessment.sigmaA)}m)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-accent" />
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'hsl(var(--train-b))' }} />
             {trainBLabel} (±{Math.round(assessment.sigmaB)}m)
           </span>
         </div>
       </div>
 
+      <p className="mb-2 text-xs text-muted sm:hidden">Scroll the timeline horizontally to see both trains.</p>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Connection timeline; scroll horizontally on small screens">
       <svg
         viewBox="0 0 640 190"
-        className="w-full h-auto overflow-visible"
+        className="block w-full min-w-[560px] max-w-[760px] h-auto"
         role="img"
         aria-label="Timeline comparing Train 1 predicted arrival, transfer window, and Train 2 predicted departure with uncertainty bands"
       >
@@ -86,9 +88,9 @@ export function FogTimeline({
             <stop offset="100%" stopColor={statusColor} stopOpacity="0.06" />
           </linearGradient>
           <linearGradient id="fogBandB" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="hsl(var(--accent))" stopOpacity="0.06" />
-            <stop offset="50%" stopColor="hsl(var(--accent))" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="hsl(var(--accent))" stopOpacity="0.06" />
+            <stop offset="0%" stopColor="hsl(var(--train-b))" stopOpacity="0.06" />
+            <stop offset="50%" stopColor="hsl(var(--train-b))" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="hsl(var(--train-b))" stopOpacity="0.06" />
           </linearGradient>
         </defs>
 
@@ -180,15 +182,16 @@ export function FogTimeline({
           y1={86}
           x2={xDep}
           y2={126}
-          stroke="hsl(var(--accent))"
+          stroke="hsl(var(--train-b))"
           strokeWidth="2.5"
           strokeLinecap="round"
         />
-        <circle cx={xDep} cy={106} r={5.5} fill="hsl(var(--accent))" />
-        <text x={xDep} y={132} textAnchor="middle" fill="hsl(var(--accent))" fontSize="11.5" fontWeight="600" className="tabular-nums">
+        <circle cx={xDep} cy={106} r={5.5} fill="hsl(var(--train-b))" />
+        <text x={xDep} y={132} textAnchor="middle" fill="hsl(var(--train-b))" fontSize="11.5" fontWeight="600" className="tabular-nums">
           Dep {formatIstTime(dep)}
         </text>
       </svg>
+      </div>
     </Card>
   );
 }

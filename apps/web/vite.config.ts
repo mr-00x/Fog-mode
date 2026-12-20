@@ -34,11 +34,45 @@ function fogBuildPlugin(apiUrl: string | undefined, isBuild: boolean): Plugin {
   };
 }
 
+// export default defineConfig(({ command, mode }) => {
+//   const env = loadEnv(mode, __dirname, '');
+//   const apiUrl = process.env.VITE_API_URL || env.VITE_API_URL;
+//   return {
+//     plugins: [react(), fogBuildPlugin(apiUrl, command === 'build')],
+//     resolve: {
+//       alias: {
+//         '@': resolve(__dirname, 'src'),
+//       },
+//     },
+//     build: {
+//       target: 'es2022',
+//       rollupOptions: {
+//         output: {
+//           manualChunks: {
+//             react: ['react', 'react-dom', 'react-router-dom'],
+//             query: ['@tanstack/react-query'],
+//           },
+//         },
+//       },
+//     },
+//   };
+// });
+
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, __dirname, '');
   const apiUrl = process.env.VITE_API_URL || env.VITE_API_URL;
   return {
     plugins: [react(), fogBuildPlugin(apiUrl, command === 'build')],
+    server: {
+      allowedHosts: true,
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:3000',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api/, ''), // Remove this line if your backend routes already start with /api
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': resolve(__dirname, 'src'),
@@ -57,3 +91,4 @@ export default defineConfig(({ command, mode }) => {
     },
   };
 });
+

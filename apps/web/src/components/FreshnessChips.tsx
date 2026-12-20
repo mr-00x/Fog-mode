@@ -1,48 +1,74 @@
-import { Radio, WifiOff } from 'lucide-react';
-import type { Assessment, Quality } from '@fog/core';
+import { WifiOff } from 'lucide-react';
+import type { Assessment, LegSourceInfo, Quality } from '@fog/core';
 import { QUALITY_META } from '../lib/format';
-import { Badge, Card } from './ui';
+import { Card } from './ui';
 
 interface FreshnessChipsProps {
   assessment: Assessment;
   trainA?: string;
   trainB?: string;
+  sources?: {
+    A?: LegSourceInfo;
+    B?: LegSourceInfo;
+  };
 }
 
-function FreshnessChip({ label, quality, staleMin }: { label: string; quality: Quality; staleMin: number }) {
+function formatSourceText(label: string, quality: Quality, staleMin: number, source?: LegSourceInfo): string {
+  if (source?.dataSource === 'live') {
+    if (source.quotaReached) return 'live quota reached today';
+    if (source.unavailable) return `Live feed unavailable for ${label}`;
+    if (source.assumed) return 'Assumed on time (no live report)';
+    if (source.noReport || quality === 'none') return 'No live report yet';
+    if (source.station) {
+      const age = source.ageMin ?? Math.round(staleMin);
+      const delayText =
+        typeof source.delayMin === 'number'
+          ? ` (${source.delayMin > 0 ? `+${source.delayMin}` : source.delayMin} min)`
+          : '';
+      return `Live · ${age} min ago at ${source.station}${delayText}`;
+    }
+  }
+  return quality === 'none' ? 'Simulated · no updates yet' : `Simulated · last heard ${Math.round(staleMin)} min ago`;
+}
+
+function FreshnessRow({
+  label,
+  quality,
+  staleMin,
+  source,
+}: {
+  label: string;
+  quality: Quality;
+  staleMin: number;
+  source?: LegSourceInfo;
+}) {
   const qm = QUALITY_META[quality];
-  const ageText = quality === 'none' ? 'no updates yet' : `last heard ${Math.round(staleMin)} min ago`;
+  const ageText = formatSourceText(label, quality, staleMin, source);
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.55)] px-3.5 py-2.5 min-h-[44px]">
-      <div className="flex items-center gap-2.5 min-w-0">
-        {quality === 'fresh' ? (
-          <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-safe opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-safe" />
-          </span>
-        ) : (
-          <Radio className="h-3.5 w-3.5 text-muted shrink-0" aria-hidden="true" />
-        )}
-        <span className="text-sm text-text truncate tabular-nums">
-          <span className="font-medium">{label}</span> · <span className="text-muted">{ageText}</span>
-        </span>
-      </div>
-      <Badge className={`${qm.badgeClass} shrink-0`}>{qm.label}</Badge>
-    </div>
+    <li className="grid grid-cols-[6.5rem_4rem_minmax(0,1fr)] items-baseline gap-x-3 px-4 py-3 text-sm">
+      <span className="font-mono text-text">{label}</span>
+      <span className={`font-medium ${qm.textClass}`}>{qm.label}</span>
+      <span className="text-muted break-words">{ageText}</span>
+    </li>
   );
 }
 
-export function FreshnessChips({ assessment, trainA = 'Train 1', trainB = 'Train 2' }: FreshnessChipsProps) {
+export function FreshnessChips({ assessment, trainA = 'Train 1', trainB = 'Train 2', sources }: FreshnessChipsProps) {
   const blindA = assessment.qualityA === 'blind' || assessment.qualityA === 'none';
   const blindB = assessment.qualityB === 'blind' || assessment.qualityB === 'none';
 
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <FreshnessChip label={trainA} quality={assessment.qualityA} staleMin={assessment.staleMinA} />
-        <FreshnessChip label={trainB} quality={assessment.qualityB} staleMin={assessment.staleMinB} />
-      </div>
+      <Card className="p-0">
+        <h2 className="px-4 pt-3 pb-2 text-xs font-medium text-muted border-b border-[hsl(var(--border))]">
+          How recent the reports are
+        </h2>
+        <ul className="divide-y divide-[hsl(var(--border))]">
+          <FreshnessRow label={trainA} quality={assessment.qualityA} staleMin={assessment.staleMinA} source={sources?.A} />
+          <FreshnessRow label={trainB} quality={assessment.qualityB} staleMin={assessment.staleMinB} source={sources?.B} />
+        </ul>
+      </Card>
 
       {(blindA || blindB) && (
         <Card className="flex items-center gap-2.5 px-3.5 py-2.5 border-risk/40 bg-risk/10 text-xs text-text">
