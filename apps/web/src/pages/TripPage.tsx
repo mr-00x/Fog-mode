@@ -5,13 +5,14 @@ import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { TripDetailResponse } from '@fog/core';
 import { AlternativesCard } from '../components/AlternativesCard';
+import { LiveAlternativesCard } from '../components/LiveAlternativesCard';
 import { EventLog } from '../components/EventLog';
 import { FogTimeline } from '../components/FogTimeline';
 import { FreshnessChips } from '../components/FreshnessChips';
 import { HowItWorksPanel } from '../components/HowItWorksPanel';
 import { ReasonsList } from '../components/ReasonsList';
 import { StatusHero } from '../components/StatusHero';
-import { Button, Card, Skeleton } from '../components/ui';
+import { Badge, Button, Card, Slider, Skeleton } from '../components/ui';
 import {
   ApiError,
   closeTrip,
@@ -27,6 +28,9 @@ export function TripPage() {
   const queryClient = useQueryClient();
   const [bannerAlert, setBannerAlert] = React.useState<string | null>(null);
   const [howOpen, setHowOpen] = React.useState(false);
+  const [estOpen, setEstOpen] = React.useState(false);
+  const [justUpdated, setJustUpdated] = React.useState(false);
+  const [clockMs, setClockMs] = React.useState(() => Date.now());
   const [offline, setOffline] = React.useState<boolean>(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
 
   React.useEffect(() => {
@@ -73,11 +77,38 @@ export function TripPage() {
     mutationFn: () => evaluateTripNow(id!),
     onSuccess: (fresh) => {
       queryClient.setQueryData(['trip', id], fresh);
+      setClockMs(Date.now());
+      setJustUpdated(true);
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Failed to refresh');
     },
   });
+
+  const nextRefreshAtIso = tripQuery.data?.nextRefreshAt;
+  const nextRefreshMs = nextRefreshAtIso ? Date.parse(nextRefreshAtIso) : 0;
+  const isLiveTrip = (tripQuery.data?.mode ?? (tripQuery.data?.dataSource === 'live' ? 'live' : 'simulated')) === 'live';
+
+  React.useEffect(() => {
+    if (!isLiveTrip || !nextRefreshMs) return;
+    if (Date.now() >= nextRefreshMs) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setClockMs(now);
+      if (now >= nextRefreshMs) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLiveTrip, nextRefreshMs]);
+
+  const cooldownSec =
+    isLiveTrip && nextRefreshMs > clockMs ? Math.ceil((nextRefreshMs - clockMs) / 1000) : 0;
+  const formatCountdown = (sec: number): string => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
 
   const stopMutation = useMutation({
     mutationFn: () => closeTrip(id!),
@@ -148,8 +179,26 @@ export function TripPage() {
   }
 
   const data = tripQuery.data!;
-  const { trip, assessment, alternatives, events, simNow } = data;
+  const {
+    trip,
+    assessment,
+    alternatives,
+    liveAlternatives,
+    liveAlternativesNote,
+    events,
+    simNow,
+    sources,
+    model,
+    paramsVersion,
+    paramSourceA,
+    paramSourceB,
+  } = data;
+  const isLive = (data.dataSource ?? trip.dataSource) === 'live';
   const isClosed = trip.status === 'CLOSED';
+  const outsideFittedCorridor = isLive && trip.legB.station.trim().toUpperCase() !== 'CNB';
+  const unavailableA = isLive && Boolean(sources?.A?.unavailable);
+  const unavailableB = isLive && Boolean(sources?.B?.unavailable);
+  const quotaReached = isLive && Boolean(sources?.A?.quotaReached || sources?.B?.quotaReached);
 
   return (
     <div className="space-y-4">
@@ -173,35 +222,44 @@ export function TripPage() {
       )}
 
       {/* Top action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-text min-h-[44px]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          New trip
-        </Link>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => evalMutation.mutate()}
-            disabled={evalMutation.isPending || isClosed}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-text min-h-[44px]"
           >
-            <RefreshCw className={`h-4 w-4 ${evalMutation.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {evalMutation.isPending ? 'Evaluating…' : 'Refresh now'}
-          </Button>
-          {!isClosed && (
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            New trip
+          </Link>
+
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="danger"
-              onClick={() => stopMutation.mutate()}
-              disabled={stopMutation.isPending}
+              variant="secondary"
+              onClick={() => evalMutation.mutate()}
+              disabled={evalMutation.isPending || isClosed || (isLive && cooldownSec > 0)}
             >
-              <StopCircle className="h-4 w-4" aria-hidden="true" />
-              Stop watching
+              <RefreshCw className={`h-4 w-4 ${evalMutation.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {evalMutation.isPending ? 'Evaluating…' : 'Refresh now'}
             </Button>
-          )}
+            {!isClosed && (
+              <Button
+                variant="danger"
+                onClick={() => stopMutation.mutate()}
+                disabled={stopMutation.isPending}
+              >
+                <StopCircle className="h-4 w-4" aria-hidden="true" />
+                Stop watching
+              </Button>
+            )}
+          </div>
         </div>
+        {isLive && (cooldownSec > 0 || justUpdated) ? (
+          <p className="text-right text-[11px] text-muted tabular-nums">
+            {cooldownSec > 0
+              ? `Updated just now. Live data refreshes at most every 2 minutes. Next refresh in ${formatCountdown(cooldownSec)}`
+              : 'Updated just now'}
+          </p>
+        ) : null}
       </div>
 
       <StatusHero
@@ -213,13 +271,59 @@ export function TripPage() {
         trainA={trip.legA.train}
         trainB={trip.legB.train}
         station={trip.legB.station}
+        isLive={isLive}
       />
 
+      {outsideFittedCorridor && (
+        <Card className="px-3.5 py-2.5 border-watch/45 bg-watch/10 text-xs font-medium text-text flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-watch shrink-0" aria-hidden="true" />
+          <span>Outside the fitted corridor: less reliable</span>
+        </Card>
+      )}
+
+      {(unavailableA || unavailableB) && (
+        <Card className="p-3.5 border-risk/45 bg-risk/10 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-text">
+            <AlertTriangle className="h-4 w-4 text-risk shrink-0" aria-hidden="true" />
+            <span>
+              {quotaReached
+                ? 'live quota reached today'
+                : `Live feed unavailable for ${
+                    unavailableA && unavailableB
+                      ? `Train ${trip.legA.train} and Train ${trip.legB.train}`
+                      : unavailableA
+                        ? `Train ${trip.legA.train}`
+                        : `Train ${trip.legB.train}`
+                  }`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => evalMutation.mutate()} disabled={evalMutation.isPending}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </Button>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 rounded-control border border-[hsl(var(--border))] px-3 py-2 min-h-[44px] text-xs font-medium text-text hover:bg-[hsl(var(--border)/0.4)]"
+            >
+              Switch to simulator demo
+            </Link>
+          </div>
+        </Card>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
-        <span>
-          Alerts: in-app ✓ {trip.email ? `· email (${trip.email}) pending confirmation` : ''}
-        </span>
-        <span>Scenario: {trip.scenarioId}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge className="border-accent/35 bg-accent/10 text-accent font-medium">
+            {isLive
+              ? `Live · ${(model ?? data.engine ?? 'v2') === 'v2' ? 'v2 (fitted)' : 'v1 (handpicked)'}`
+              : `Simulated · ${(model ?? data.engine ?? 'v1') === 'v2' ? 'v2 (fitted)' : 'v1 (handpicked)'}`}
+          </Badge>
+          <span>
+            Alerts: in-app ✓ {trip.email ? `· email (${trip.email}) pending confirmation` : ''}
+          </span>
+        </div>
+        <span>{isLive ? 'Source: Live trains (beta)' : `Scenario: ${trip.scenarioId}`}</span>
       </div>
 
       <FogTimeline
@@ -235,13 +339,68 @@ export function TripPage() {
         assessment={assessment}
         trainA={`Train ${trip.legA.train}`}
         trainB={`Train ${trip.legB.train}`}
+        sources={sources}
       />
 
       <ReasonsList reasons={assessment.reasons} />
 
-      <AlternativesCard alternatives={alternatives} />
+      {isLive && (
+        <Card className="p-4 space-y-2 opacity-80">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-muted">Fog density multiplier</span>
+            <span className="font-semibold text-muted">Disabled</span>
+          </div>
+          <Slider min={0.5} max={2} step={0.1} value={[trip.fog]} disabled aria-label="Fog density multiplier disabled" />
+          <p className="text-[11px] text-muted">Fog density is not used by the fitted model</p>
+        </Card>
+      )}
+
+      {isLive ? (
+        <LiveAlternativesCard
+          alternatives={liveAlternatives ?? trip.liveAlternatives ?? []}
+          note={liveAlternativesNote ?? trip.liveAlternativesNote}
+        />
+      ) : (
+        <AlternativesCard alternatives={alternatives} />
+      )}
 
       <EventLog events={events} />
+
+      {isLive && (
+        <Card className="overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setEstOpen((v) => !v)}
+            aria-expanded={estOpen}
+            className="w-full px-4 sm:px-5 py-3.5 min-h-[44px] flex items-center justify-between gap-3 text-left hover:bg-[hsl(var(--border)/0.25)] transition"
+          >
+            <div>
+              <div className="text-sm font-semibold text-text">How we estimated this</div>
+              <div className="text-xs text-muted">Model version, parameter sources, and engine reasons</div>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 text-muted transition-transform ${estOpen ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+          {estOpen ? (
+            <div className="border-t border-[hsl(var(--border))] p-4 sm:p-5 space-y-2 text-xs text-muted">
+              <div><span className="font-medium text-text">Model:</span> {model ?? data.engine ?? 'v2'}</div>
+              <div><span className="font-medium text-text">Parameters version:</span> {paramsVersion ?? 'n/a'}</div>
+              <div><span className="font-medium text-text">Train 1 source:</span> {paramSourceA ?? 'n/a'}</div>
+              <div><span className="font-medium text-text">Train 2 source:</span> {paramSourceB ?? 'n/a'}</div>
+              <div className="pt-1">
+                <span className="font-medium text-text">Reasons:</span>
+                <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                  {assessment.reasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <button
@@ -265,6 +424,12 @@ export function TripPage() {
           </div>
         ) : null}
       </Card>
+
+      {isLive && (
+        <p className="text-center text-[11px] text-muted pt-2">
+          Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.
+        </p>
+      )}
     </div>
   );
 }

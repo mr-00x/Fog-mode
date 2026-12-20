@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchRailCoreLive, railCoreToObservation, type RCLive } from './provider/railcore';
+import { fetchRailCoreLive, railCoreToObservation, type RCLive } from './provider/railcoreLive';
 
 // Synthetic fixture in RailCore's documented shape (not real data).
 function run(over: Partial<RCLive> = {}): RCLive {

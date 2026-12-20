@@ -53,7 +53,7 @@ flowchart LR
 
 | AWS Service | What it does | Cloud (`sam deploy`) | Local AWS Mode (`local-aws-mode`) |
 |---|---|---|---|
-| **API Gateway (HTTP API v2)** | REST endpoints (`/trips`, `/trips/{id}`, `/trips/{id}/evaluate`, `/meta`) with CORS & throttling | Live AWS (`ap-south-1`) | Emulated by `sam local start-api` (or `local:api:node` fallback) |
+| **API Gateway (HTTP API v2)** | REST endpoints (`/trips`, `/trips/{id}`, `/trips/{id}/evaluate`, `/meta`) with CORS & throttling | Live AWS (`ap-south-1`) | Emulated by `npm run local:api` (or `npm run local:api:sam` with Docker) |
 | **AWS Lambda (`api` & `checker`)** | `nodejs22.x` (`arm64`) handlers bundled with `esbuild` | Live AWS | Executed locally by SAM CLI in Docker (`--docker-network fog-net`) |
 | **Amazon DynamoDB (`FogTable`)** | Single-table store with `GSI1` (`gsi1pk = ACTIVE`), optimistic `version` locking, and 7-day `ttl` | Live AWS (On-demand) | Emulated by **LocalStack** (`http://localhost:4566`) |
 | **Amazon EventBridge** | `fog-checker-every-minute` (`rate(1 minute)`) + `api` 5-min warm-up | Live AWS | Rule created in LocalStack; ticks invoked locally by `scripts/checker-loop.ts` |
@@ -83,7 +83,7 @@ npm run local:init
 Then open **three separate terminals** for the API, scheduler loop, and web UI:
 
 ```bash
-# Terminal 1: Start SAM local API on port 3000 (or `npm run local:api:node` fallback)
+# Terminal 1: Start unified local API on port 3000 (supports both Simulated v1 and Live v2 per trip)
 npm run local:api
 
 # Terminal 2: Start the simulated 1-minute checker loop
@@ -94,6 +94,15 @@ npm run local:web
 ```
 
 Open **http://localhost:5173/**. The header displays both **Simulated feed · Sample timetable** and **Local AWS emulation · SAM CLI + LocalStack**.
+
+### Live trains (beta) (optional)
+
+Simulated demo trips always use the simulator and engine `v1`. Live trips use the optional RailCore provider and fitted engine `v2`. Both run in the **same** API server (`npm run local:api`):
+
+- Set `RAILCORE_API_KEY=...` in `.env` to enable **Live trains (beta)**.
+- If `RAILCORE_API_KEY` is missing, the Live option in the UI is disabled (`"Live feed needs a RailCore key on the server"`) and Simulated demo continues to work.
+- Test one train manually from the CLI: `npm run live:fetch -- 12511 2026-12-20 CNB` (counts against the 80/day cap stored in `.data/railcore-quota.json`, gitignored).
+- Use `npm run local:api:sam` if you specifically want the Docker/SAM local API container instead.
 
 ### Useful local inspection & cleanup commands
 

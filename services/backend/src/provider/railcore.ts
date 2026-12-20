@@ -1,190 +1,862 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import {
+  chainKey,
+  type Leg,
+  type LegDebugSummary,
+  type LegSourceInfo,
+  type LiveLegRecord,
+  type Observation,
+} from '@fog/core';
+
+export const LIVE_MODE_LABEL = 'Live trains (beta)';
+export const RAILCORE_BASE_URL = 'https://ir.railcore.tech/v1';
+export const ASSUMED_AGE_MIN = 31;
+export const DAILY_CALL_CAP = 80;
+export const REQUEST_TIMEOUT_MS = 4_000;
+export const MAX_RETRIES = 1;
+export const BREAKER_FAILURE_THRESHOLD = 3;
+export const BREAKER_OPEN_MS = 5 * 60_000;
+export const MANUAL_REFRESH_COOLDOWN_MS = 2 * 60_000;
+
+const MIN_MS = 60_000;
+const HOUR_MS = 60 * MIN_MS;
+const IST_OFFSET_MS = 330 * MIN_MS;
+
+export type NotOnRouteError = {
+  error: 'NOT_ON_ROUTE';
+  train: string;
+  station: string;
+};
+
+export interface ParsedRailcoreLive {
+  record: LiveLegRecord;
+  leg: Leg & { chain?: string };
+  obs: Observation;
+  source: LegSourceInfo;
+  debug: LegDebugSummary;
+}
+
+export type FetchLiveOutcome =
+  | { status: 'ok'; record: LiveLegRecord; fromCache: boolean }
+  | { status: 'not_on_route'; train: string; station: string }
+  | { status: 'date_mismatch'; train: string; message: string }
+  | { status: 'quota_reached' }
+  | { status: 'unavailable'; reason: string };
+
+function asString(v: unknown): string | null {
+  return typeof v === 'string' && v.trim().length > 0 ? v : null;
+}
+
+function asFiniteNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function parseEpochMs(iso: string | null | undefined): number | null {
+  if (!iso || typeof iso !== 'string') return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Extract YYYY-MM-DD in IST (+05:30) from an epoch ms timestamp. */
+export function epochToIstDate(epochMs: number): string {
+  return new Date(epochMs + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Extract YYYY-MM-DD in IST (+05:30) from an ISO string. */
+export function istDateOfIso(iso: string | null | undefined): string | null {
+  const ms = parseEpochMs(iso);
+  return ms === null ? null : epochToIstDate(ms);
+}
+
+/** Shift a YYYY-MM-DD calendar date by deltaDays using UTC arithmetic. */
+export function shiftDateYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
 /**
- * RailCore live data -> the same Observation shape as the simulator and RailRadar (see railradar.ts).
- *
- * Not wired into the checker or the deployed API; backs the local dev route GET /dev/live/:train?provider=railcore.
- * Free plan (checked 20 Dec 2026): 500 requests/month, 100/day, 60/min, "evaluation and personal projects only";
- * commercial use needs a paid plan. Their terms forbid scraping/harvesting beyond what the API permits.
- * The key comes from RAILCORE_API_KEY (git-ignored .env locally). Never send it to the browser.
- * API reference: https://railcore.tech/docs (OpenAPI: /railcore-developer-api-v1.openapi.yaml)
+ * Adaptive cache lifetime per (train, runStartDate) based on time until the transfer event:
+ *   > 6 h  -> 60 min
+ *   1-6 h  -> 15 min
+ *   < 1 h  -> 5 min
  */
-import type { Disruption, Observation } from '@fog/core';
-import { isNum, ist, ms, type LiveObservation, type Side, type StationRow } from './railradar';
-
-export const RAILCORE_BASE = 'https://ir.railcore.tech/v1';
-
-// Only the fields we read.
-export interface RCStop {
-  sequence: number;
-  station_code: string;
-  station_name?: string;
-  is_stopping?: boolean;
-  is_diverted?: boolean;
-  stop_type?: string;
-  scheduled_arrival?: string;
-  scheduled_departure?: string;
-  eta?: string;
-  etd?: string;
-  actual_arrival?: string;
-  actual_departure?: string;
-  delay_arrival_minutes?: number;
-  delay_departure_minutes?: number;
-  timing_basis?: 'reported' | 'predicted' | 'estimated' | 'scheduled' | 'cancelled';
+export function cacheTtlMsForTransfer(transferEventEpoch: number, now: number): number {
+  const remainingMs = transferEventEpoch - now;
+  if (remainingMs > 6 * HOUR_MS) return 60 * MIN_MS;
+  if (remainingMs >= HOUR_MS) return 15 * MIN_MS;
+  return 5 * MIN_MS;
 }
 
-export interface RCLive {
-  train_number: string;
-  train_name?: string;
-  journey_date?: string;
-  status?: 'NOT_STARTED' | 'RUNNING' | 'AT_STATION' | 'COMPLETED' | 'CANCELLED' | 'DIVERTED' | 'UNKNOWN';
-  current_station_code?: string;
-  delay_minutes?: number;
-  last_reported_at?: string;
-  confidence?: 'high' | 'medium' | 'low';
-  cancellation?: {
-    status: 'NOT_CANCELLED' | 'PARTIALLY_CANCELLED' | 'CANCELLED';
-    fully_cancelled?: boolean;
-    message?: string;
-    from_station_code?: string;
-    to_station_code?: string;
-  };
-  freshness?: { state?: string; age_seconds?: number };
-  stations: RCStop[];
-}
+/**
+ * Immediately parse a raw RailCore live response into the slim LiveLegRecord (~1 KB).
+ * Never retains, returns, caches, or logs the raw response body.
+ */
+export function parseLiveLegRecord(
+  raw: unknown,
+  opts: {
+    train: string;
+    runStartDate: string;
+    transferStation: string;
+    fetchedAt: number;
+  },
+): LiveLegRecord | NotOnRouteError | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const env = raw as Record<string, unknown>;
+  if (env.success !== true) return undefined;
+  if (!env.data || typeof env.data !== 'object') return undefined;
 
-/** Map RailCore's cancellation/diversion info to our three disruptions, for one transfer station. */
-export function railCoreDisruption(live: RCLive, stops: RCStop[], tStop: RCStop | undefined, side: Side): Disruption | undefined {
-  const c = live.cancellation;
-  if (live.status === 'CANCELLED' || c?.status === 'CANCELLED' || c?.fully_cancelled) return 'CANCELLED';
-  if (!tStop) return live.status === 'DIVERTED' ? 'SKIPS_STATION' : undefined;
-  if (tStop.timing_basis === 'cancelled') return 'SKIPS_STATION';
-  if (c?.status === 'PARTIALLY_CANCELLED') {
-    const seq = (code?: string) => stops.find((s) => s.station_code === code)?.sequence;
-    const f = seq(c.from_station_code);
-    const t = seq(c.to_station_code);
-    if (f !== undefined && t !== undefined) {
-      // "The section between from and to does not run": the train still reaches `from` and leaves again from `to`.
-      const ts = tStop.sequence;
-      const blocked = side === 'arrival' ? f < ts && ts <= t : f <= ts && ts < t;
-      if (blocked) return t === stops[stops.length - 1].sequence ? 'TERMINATED_SHORT' : 'SKIPS_STATION';
+  const data = env.data as Record<string, unknown>;
+  if (!Array.isArray(data.stations)) return undefined;
+
+  const targetCode = opts.transferStation.trim().toUpperCase();
+  let transferRaw: Record<string, unknown> | undefined;
+  for (const s of data.stations) {
+    if (s && typeof s === 'object') {
+      const code = (s as Record<string, unknown>).station_code;
+      if (typeof code === 'string' && code.trim().toUpperCase() === targetCode) {
+        transferRaw = s as Record<string, unknown>;
+        break;
+      }
     }
   }
-  return undefined;
+
+  if (!transferRaw) {
+    return {
+      error: 'NOT_ON_ROUTE',
+      train: opts.train,
+      station: targetCode,
+    };
+  }
+
+  const transferSeq = asFiniteNumber(transferRaw.sequence) ?? 0;
+  const transferDay = asFiniteNumber(transferRaw.day) ?? 1;
+
+  // Choose the highest-sequence station strictly below transfer.sequence with timing_basis === 'reported'.
+  // NEVER use top-level delay_minutes / last_reported_at or 'estimated' / 'predicted' stations.
+  let bestReported: Record<string, unknown> | undefined;
+  let bestSeq = -Infinity;
+  for (const s of data.stations) {
+    if (!s || typeof s !== 'object') continue;
+    const st = s as Record<string, unknown>;
+    if (st.timing_basis !== 'reported') continue;
+    const seq = asFiniteNumber(st.sequence);
+    if (seq === null || seq >= transferSeq) continue;
+    if (seq > bestSeq) {
+      bestSeq = seq;
+      bestReported = st;
+    }
+  }
+
+  let reported: LiveLegRecord['reported'] = null;
+  if (bestReported) {
+    const code = asString(bestReported.station_code)?.toUpperCase() ?? '';
+    const hasDeparted = bestReported.has_departed === true;
+    const depDelay = asFiniteNumber(bestReported.delay_departure_minutes);
+    const arrDelay = asFiniteNumber(bestReported.delay_arrival_minutes);
+    const delayMin = hasDeparted ? (depDelay ?? arrDelay) : (arrDelay ?? depDelay);
+    const observedAt =
+      parseEpochMs(asString(bestReported.last_reported_at)) ??
+      parseEpochMs(asString(bestReported.actual_departure)) ??
+      parseEpochMs(asString(bestReported.actual_arrival));
+
+    reported = {
+      station_code: code,
+      sequence: bestSeq,
+      delayMin,
+      observedAt,
+    };
+  }
+
+  const cancelRaw =
+    data.cancellation && typeof data.cancellation === 'object'
+      ? (data.cancellation as Record<string, unknown>)
+      : null;
+
+  const freshnessRaw =
+    data.freshness && typeof data.freshness === 'object'
+      ? (data.freshness as Record<string, unknown>)
+      : null;
+
+  const actualArrivalStr = asString(transferRaw.actual_arrival);
+  const actualTime = parseEpochMs(actualArrivalStr);
+  const hasArrived = transferRaw.has_arrived === true;
+  const isFinal = hasArrived || actualArrivalStr !== null;
+
+  const record: LiveLegRecord = {
+    train: opts.train,
+    runStartDate: asString(data.journey_date) ?? asString(data.start_date) ?? opts.runStartDate,
+    fetchedAt: opts.fetchedAt,
+    status: asString(data.status) ?? 'UNKNOWN',
+    final: isFinal,
+    actualTime,
+    cancellation: cancelRaw
+      ? {
+          status: asString(cancelRaw.status) ?? 'UNKNOWN',
+          fully_cancelled: cancelRaw.fully_cancelled === true,
+        }
+      : null,
+    transfer: {
+      station_code: targetCode,
+      sequence: transferSeq,
+      day: transferDay,
+      scheduled_arrival: asString(transferRaw.scheduled_arrival),
+      scheduled_departure: asString(transferRaw.scheduled_departure),
+      actual_arrival: actualArrivalStr,
+      actual_departure: asString(transferRaw.actual_departure),
+      has_arrived: hasArrived,
+      has_departed: transferRaw.has_departed === true,
+      is_stopping: transferRaw.is_stopping !== false,
+      is_diverted: transferRaw.is_diverted === true,
+      platform_number: asString(transferRaw.platform_number),
+    },
+    reported,
+    top: {
+      delay_minutes: asFiniteNumber(data.delay_minutes),
+      last_reported_at: asString(data.last_reported_at),
+      freshness_state: asString(freshnessRaw?.state),
+      confidence: asString(data.confidence),
+      status_text: asString(data.status_text),
+      current_station_code: asString(data.current_station_code),
+    },
+  };
+
+  return record;
 }
 
 /**
- * Pure: RailCore live payload -> LiveObservation.
- * - delayMin / observedAt: the live feed's report (delay_minutes at last_reported_at); otherwise the last stop
- *   with timing_basis 'reported'. 'predicted' and 'estimated' times are forecasts or interpolations and are not used.
- * - actual: a 'reported' time at the transfer station.
+ * Convert a slim LiveLegRecord into engine Leg + Observation + UI source/debug summaries.
  */
-export function railCoreToObservation(live: RCLive, transferStation: string, side: Side): LiveObservation {
-  const transfer = transferStation.toUpperCase();
-  const stops = [...live.stations].sort((a, b) => a.sequence - b.sequence);
-  const tStop = stops.find((s) => s.station_code === transfer);
-  const disruption = railCoreDisruption(live, stops, tStop, side);
-  if (!tStop && !disruption) throw new Error(`Station ${transfer} is not on train ${live.train_number}'s route`);
+export function recordToLegObservation(
+  record: LiveLegRecord,
+  role: 'arrival' | 'departure',
+  fallbackScheduled: number,
+  now: number,
+): { leg: Leg & { chain?: string }; obs: Observation; source: LegSourceInfo; debug: LegDebugSummary } {
+  const scheduled =
+    parseEpochMs(role === 'arrival' ? record.transfer.scheduled_arrival : record.transfer.scheduled_departure) ??
+    fallbackScheduled;
 
-  const obs: Observation = {};
-  let reportStation: string | undefined;
-  let reportKind: LiveObservation['reportKind'] = 'none';
-
-  let lastRep: { stop: RCStop; t: number; delay: number } | undefined;
-  for (const s of stops) {
-    if (tStop && s.sequence > tStop.sequence) break;
-    if (s.timing_basis !== 'reported') continue;
-    const dep = ms(s.actual_departure);
-    const arr = ms(s.actual_arrival);
-    if (dep !== undefined && isNum(s.delay_departure_minutes)) lastRep = { stop: s, t: dep, delay: s.delay_departure_minutes };
-    else if (arr !== undefined && isNum(s.delay_arrival_minutes)) lastRep = { stop: s, t: arr, delay: s.delay_arrival_minutes };
+  let actual: number | undefined;
+  if (role === 'arrival' && record.final) {
+    actual = record.actualTime ?? parseEpochMs(record.transfer.actual_arrival) ?? undefined;
+  } else if (role === 'departure' && record.transfer.has_departed && record.transfer.actual_departure) {
+    actual = parseEpochMs(record.transfer.actual_departure) ?? undefined;
   }
 
-  const feedAt = ms(live.last_reported_at);
-  if (live.status !== 'NOT_STARTED' && feedAt !== undefined && isNum(live.delay_minutes) && (!lastRep || feedAt >= lastRep.t)) {
-    obs.delayMin = live.delay_minutes;
-    obs.observedAt = feedAt;
-    reportStation = live.current_station_code;
-    reportKind = 'feed';
-  } else if (lastRep) {
-    obs.delayMin = lastRep.delay;
-    obs.observedAt = lastRep.t;
-    reportStation = lastRep.stop.station_code;
-    reportKind = 'station';
+  const extraReasons: string[] = [];
+  let disruption: Observation['disruption'];
+  if (record.cancellation?.fully_cancelled === true) {
+    disruption = 'CANCELLED';
+  } else if (record.transfer.is_stopping === false) {
+    disruption = 'SKIPS_STATION';
+  }
+  if (
+    record.cancellation &&
+    record.cancellation.status !== 'NOT_CANCELLED' &&
+    !record.cancellation.fully_cancelled
+  ) {
+    extraReasons.push(`Cancellation status reported: ${record.cancellation.status}`);
   }
 
-  if (tStop?.timing_basis === 'reported') {
-    const a = side === 'arrival' ? ms(tStop.actual_arrival) : ms(tStop.actual_departure);
-    if (a !== undefined) obs.actual = a;
+  const leg: Leg & { chain?: string } = { scheduled };
+  const obs: Observation = { liveRecord: record };
+  if (actual !== undefined) {
+    leg.actual = actual;
+    obs.actual = actual;
   }
-  if (disruption) obs.disruption = disruption;
+  if (disruption !== undefined) {
+    leg.disruption = disruption;
+    obs.disruption = disruption;
+  }
 
-  const pick = (s: RCStop, dep: boolean) => ({
-    sched: dep ? s.scheduled_departure ?? s.scheduled_arrival : s.scheduled_arrival ?? s.scheduled_departure,
-    exp: dep ? s.etd ?? s.eta : s.eta ?? s.etd,
-    delay: dep ? s.delay_departure_minutes ?? s.delay_arrival_minutes : s.delay_arrival_minutes ?? s.delay_departure_minutes,
+  let source: LegSourceInfo;
+  let assumed = false;
+
+  if (record.reported && record.reported.delayMin !== null && record.reported.observedAt !== null) {
+    leg.delayMin = record.reported.delayMin;
+    leg.observedAt = record.reported.observedAt;
+    const chain = chainKey(record.reported.station_code, record.transfer.station_code);
+    leg.chain = chain;
+
+    obs.delayMin = record.reported.delayMin;
+    obs.observedAt = record.reported.observedAt;
+    obs.chain = chain;
+
+    source = {
+      dataSource: 'live',
+      observedAt: record.reported.observedAt,
+      ageMin: Math.max(0, Math.round((now - record.reported.observedAt) / MIN_MS)),
+      station: record.reported.station_code,
+      delayMin: record.reported.delayMin,
+      estimated: false,
+    };
+  } else if (role === 'departure') {
+    // Onward train assumption (see docs/LIVE_RAILCORE.md):
+    // when Train 2 has no reported station, assume on time with age ASSUMED_AGE_MIN (31 min)
+    // so the engine marks it 'blind' and blocks SAFE unless P >= 0.98.
+    const observedAt = record.fetchedAt - ASSUMED_AGE_MIN * MIN_MS;
+    leg.delayMin = 0;
+    leg.observedAt = observedAt;
+    obs.delayMin = 0;
+    obs.observedAt = observedAt;
+    assumed = true;
+    extraReasons.push('No live report for Train 2: assuming it runs on time (low confidence)');
+
+    source = {
+      dataSource: 'live',
+      observedAt,
+      ageMin: ASSUMED_AGE_MIN,
+      estimated: false,
+      assumed: true,
+      noReport: true,
+    };
+  } else {
+    // Arriving train keeps the engine's no-data behaviour
+    source = {
+      dataSource: 'live',
+      estimated: false,
+      noReport: true,
+    };
+  }
+
+  const debug: LegDebugSummary = {
+    topDelayMin: record.top.delay_minutes,
+    topLastReportedAt: record.top.last_reported_at,
+    freshnessState: record.top.freshness_state,
+    confidence: record.top.confidence,
+    status: record.status,
+    statusText: record.top.status_text,
+    currentStationCode: record.top.current_station_code,
+    cancellationStatus: record.cancellation?.status ?? null,
+    fullyCancelled: record.cancellation?.fully_cancelled === true,
+    runStartDate: record.runStartDate,
+    platformNumber: record.transfer.platform_number,
+    isDiverted: record.transfer.is_diverted,
+    ...(assumed ? { assumed: true } : {}),
+    ...(extraReasons.length > 0 ? { extraReasons } : {}),
+  };
+
+  obs.source = source;
+  obs.debug = debug;
+
+  return { leg, obs, source, debug };
+}
+
+/**
+ * Pure parser matching docs/LIVE_RAILCORE.md.
+ * Immediately strips the raw response down to LiveLegRecord.
+ */
+export function parseRailcoreLive(
+  raw: unknown,
+  opts: {
+    train?: string;
+    runStartDate?: string;
+    transferStation: string;
+    role: 'arrival' | 'departure';
+    fetchedAt: number;
+    fallbackScheduled?: number;
+  },
+): ParsedRailcoreLive | NotOnRouteError | undefined {
+  const train =
+    opts.train ??
+    (raw && typeof raw === 'object' && (raw as { data?: { train_number?: string } }).data?.train_number
+      ? String((raw as { data: { train_number: string } }).data.train_number)
+      : '');
+  const runStartDate =
+    opts.runStartDate ??
+    (raw && typeof raw === 'object' && (raw as { data?: { journey_date?: string } }).data?.journey_date
+      ? String((raw as { data: { journey_date: string } }).data.journey_date)
+      : epochToIstDate(opts.fetchedAt));
+
+  const parsed = parseLiveLegRecord(raw, {
+    train,
+    runStartDate,
+    transferStation: opts.transferStation,
+    fetchedAt: opts.fetchedAt,
   });
-  const kindOf = (b?: RCStop['timing_basis']): StationRow['kind'] =>
-    b === 'reported' ? 'observed' : b === 'predicted' || b === 'estimated' ? 'predicted' : 'none';
+  if (!parsed) return undefined;
+  if ('error' in parsed) return parsed;
 
-  const stations: StationRow[] = stops
-    .filter((s) => (!tStop || s.sequence <= tStop.sequence) && (s.is_stopping ?? true))
-    .map((s) => {
-      const v = pick(s, s.station_code !== transfer || side === 'departure');
-      const row: StationRow = { station: s.station_code, name: s.station_name, scheduled: ist(ms(v.sched)), actual: ist(ms(v.exp)), kind: v.exp ? kindOf(s.timing_basis) : 'none' };
-      if (isNum(v.delay)) row.delayMin = v.delay;
-      return row;
+  const converted = recordToLegObservation(
+    parsed,
+    opts.role,
+    opts.fallbackScheduled ?? opts.fetchedAt,
+    opts.fetchedAt,
+  );
+  return { record: parsed, ...converted };
+}
+
+export interface RailCoreClientOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  fetchFn?: typeof fetch;
+  nowFn?: () => number;
+  dailyCap?: number;
+  timeoutMs?: number;
+  maxRetries?: number;
+  breakerThreshold?: number;
+  breakerOpenMs?: number;
+  /** Path to persist daily quota counter as JSON. Pass false to disable disk persistence. */
+  quotaFilePath?: string | false;
+}
+
+export const DEFAULT_QUOTA_FILE = '.data/railcore-quota.json';
+
+interface CacheEntry {
+  record: LiveLegRecord;
+  expiresAt: number;
+}
+
+/**
+ * HTTP client for RailCore with:
+ * - Slim LiveLegRecord caching keyed by (train, runStartDate)
+ * - Adaptive TTL (>6h: 60m, 1-6h: 15m, <1h: 5m)
+ * - In-flight coalescing + single-request queue (one request at a time)
+ * - 4 s timeout + at most 1 retry
+ * - Circuit breaker (3 failures -> open for 5 min)
+ * - Daily cap (80 calls -> stops live calls)
+ * - Never logs API keys or raw response bodies
+ */
+export class RailCoreClient {
+  private readonly baseUrl: string;
+  private readonly fetchFn: typeof fetch;
+  private readonly nowFn: () => number;
+  private readonly dailyCap: number;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly breakerThreshold: number;
+  private readonly breakerOpenMs: number;
+  private readonly apiKeyOverride?: string;
+  private readonly quotaFilePath: string | null;
+
+  private readonly cache = new Map<string, CacheEntry>();
+  /** Cache of (train, station) -> transfer station day offset so repeat lookups skip the extra probe. */
+  private readonly stationDayCache = new Map<string, number>();
+  private readonly inFlight = new Map<string, Promise<FetchLiveOutcome>>();
+  private queue: Promise<void> = Promise.resolve();
+
+  private consecutiveFailures = 0;
+  private breakerOpenUntil = 0;
+  private counterDay = '';
+  private dailyCount = 0;
+
+  constructor(opts: RailCoreClientOptions = {}) {
+    this.apiKeyOverride = opts.apiKey;
+    this.baseUrl = (opts.baseUrl ?? process.env.RAILCORE_BASE_URL ?? RAILCORE_BASE_URL).replace(/\/+$/, '');
+    this.fetchFn = opts.fetchFn ?? globalThis.fetch;
+    this.nowFn = opts.nowFn ?? Date.now;
+    this.dailyCap = opts.dailyCap ?? DAILY_CALL_CAP;
+    this.timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    this.maxRetries = opts.maxRetries ?? MAX_RETRIES;
+    this.breakerThreshold = opts.breakerThreshold ?? BREAKER_FAILURE_THRESHOLD;
+    this.breakerOpenMs = opts.breakerOpenMs ?? BREAKER_OPEN_MS;
+
+    if (opts.quotaFilePath === false) {
+      this.quotaFilePath = null;
+    } else if (typeof opts.quotaFilePath === 'string') {
+      this.quotaFilePath = opts.quotaFilePath;
+    } else if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') {
+      this.quotaFilePath = null;
+    } else {
+      this.quotaFilePath = resolve(process.cwd(), process.env.RAILCORE_QUOTA_FILE ?? DEFAULT_QUOTA_FILE);
+    }
+  }
+
+  private getApiKey(): string | undefined {
+    const key = this.apiKeyOverride ?? process.env.RAILCORE_API_KEY;
+    return key && key.trim().length > 0 ? key.trim() : undefined;
+  }
+
+  private readQuotaFile(): { day: string; count: number } | null {
+    if (!this.quotaFilePath) return null;
+    try {
+      const raw = readFileSync(this.quotaFilePath, 'utf8');
+      const parsed = JSON.parse(raw) as { day?: unknown; count?: unknown };
+      if (typeof parsed.day === 'string' && typeof parsed.count === 'number' && Number.isFinite(parsed.count) && parsed.count >= 0) {
+        return { day: parsed.day, count: Math.floor(parsed.count) };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeQuotaFile(day: string, count: number): void {
+    if (!this.quotaFilePath) return;
+    try {
+      mkdirSync(dirname(this.quotaFilePath), { recursive: true });
+      writeFileSync(this.quotaFilePath, JSON.stringify({ day, count }, null, 2) + '\n', 'utf8');
+    } catch {
+      // Ignore read-only filesystem errors (e.g. Lambda outside /tmp)
+    }
+  }
+
+  private rolloverDailyCounter(now: number): void {
+    const day = epochToIstDate(now);
+    const persisted = this.readQuotaFile();
+    if (persisted && persisted.day === day) {
+      this.counterDay = day;
+      this.dailyCount = Math.max(this.counterDay === day ? this.dailyCount : 0, persisted.count);
+      return;
+    }
+    if (this.counterDay !== day) {
+      this.counterDay = day;
+      this.dailyCount = 0;
+      if (persisted && persisted.day !== day) {
+        this.writeQuotaFile(day, 0);
+      }
+    }
+  }
+
+  private incrementDailyCount(now: number): void {
+    this.rolloverDailyCounter(now);
+    this.dailyCount++;
+    this.writeQuotaFile(this.counterDay, this.dailyCount);
+  }
+
+  public getDailyUsage(now: number = this.nowFn()): { day: string; count: number; cap: number } {
+    this.rolloverDailyCounter(now);
+    return { day: this.counterDay, count: this.dailyCount, cap: this.dailyCap };
+  }
+
+  public getCacheEntry(train: string, runStartDate: string, now: number = this.nowFn()): LiveLegRecord | undefined {
+    const key = `${train}#${runStartDate}`;
+    const entry = this.cache.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= now) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    return entry.record;
+  }
+
+  /**
+   * Perform a single authenticated GET request to RailCore counted against the shared
+   * daily cap (used by both /trains/{train}/live and /stations/{code}/live).
+   * Never logs the API key or raw response body.
+   */
+  public async fetchEndpointJson(pathWithQuery: string): Promise<
+    | { status: 'ok'; body: unknown; fetchedAt: number }
+    | { status: 'quota_reached' }
+    | { status: 'unavailable'; reason: string }
+  > {
+    const tNow = this.nowFn();
+    if (tNow < this.breakerOpenUntil) {
+      return { status: 'unavailable', reason: 'Circuit breaker open' };
+    }
+    this.rolloverDailyCounter(tNow);
+    if (this.dailyCount >= this.dailyCap) {
+      return { status: 'quota_reached' };
+    }
+    const apiKey = this.getApiKey();
+    if (!apiKey) {
+      return { status: 'unavailable', reason: 'RAILCORE_API_KEY not configured' };
+    }
+
+    const url = `${this.baseUrl}${pathWithQuery.startsWith('/') ? '' : '/'}${pathWithQuery}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      this.incrementDailyCount(this.nowFn());
+      const res = await this.fetchFn(url, {
+        method: 'GET',
+        headers: { 'X-RailCore-Key': apiKey },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        this.recordFailure();
+        return { status: 'unavailable', reason: `HTTP ${res.status}` };
+      }
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        this.recordFailure();
+        return { status: 'unavailable', reason: 'Invalid JSON response' };
+      }
+      this.consecutiveFailures = 0;
+      return { status: 'ok', body, fetchedAt: this.nowFn() };
+    } catch (err) {
+      clearTimeout(timer);
+      this.recordFailure();
+      return {
+        status: 'unavailable',
+        reason: err instanceof Error && err.name === 'AbortError' ? 'Timeout' : 'Network error',
+      };
+    }
+  }
+
+  public getCachedStationDay(train: string, station: string): number | undefined {
+    return this.stationDayCache.get(`${train}#${station.trim().toUpperCase()}`);
+  }
+
+  private setCachedStationDay(train: string, station: string, day: number): void {
+    if (Number.isFinite(day) && day >= 1) {
+      this.stationDayCache.set(`${train}#${station.trim().toUpperCase()}`, Math.floor(day));
+    }
+  }
+
+  private setCacheEntry(requestedDate: string, record: LiveLegRecord, transferEventEpoch: number, now: number): void {
+    const ttlMs = cacheTtlMsForTransfer(transferEventEpoch, now);
+    const entry: CacheEntry = { record, expiresAt: now + ttlMs };
+    this.cache.set(`${record.train}#${record.runStartDate}`, entry);
+    if (requestedDate !== record.runStartDate) {
+      this.cache.set(`${record.train}#${requestedDate}`, entry);
+    }
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async fetchSingleDate(opts: {
+    train: string;
+    runStartDate: string;
+    transferStation: string;
+    transferEventEpoch: number;
+    bypassCache: boolean;
+  }): Promise<FetchLiveOutcome> {
+    const now = this.nowFn();
+    const cacheKey = `${opts.train}#${opts.runStartDate}`;
+
+    if (!opts.bypassCache) {
+      const cached = this.getCacheEntry(opts.train, opts.runStartDate, now);
+      if (cached) {
+        return { status: 'ok', record: cached, fromCache: true };
+      }
+    }
+
+    const existing = this.inFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.enqueue(async (): Promise<FetchLiveOutcome> => {
+      const tNow = this.nowFn();
+      if (!opts.bypassCache) {
+        const cached = this.getCacheEntry(opts.train, opts.runStartDate, tNow);
+        if (cached) return { status: 'ok', record: cached, fromCache: true };
+      }
+
+      if (tNow < this.breakerOpenUntil) {
+        return { status: 'unavailable', reason: 'Circuit breaker open' };
+      }
+
+      this.rolloverDailyCounter(tNow);
+      if (this.dailyCount >= this.dailyCap) {
+        return { status: 'quota_reached' };
+      }
+
+      const apiKey = this.getApiKey();
+      if (!apiKey) {
+        return { status: 'unavailable', reason: 'RAILCORE_API_KEY not configured' };
+      }
+
+      // Note: intentionally do NOT pass max_age
+      const url = `${this.baseUrl}/trains/${encodeURIComponent(opts.train)}/live?date=${encodeURIComponent(opts.runStartDate)}`;
+
+      let lastErr = 'Request failed';
+      for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+        this.rolloverDailyCounter(this.nowFn());
+        if (this.dailyCount >= this.dailyCap) {
+          return { status: 'quota_reached' };
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        try {
+          this.incrementDailyCount(this.nowFn());
+          const res = await this.fetchFn(url, {
+            method: 'GET',
+            headers: { 'X-RailCore-Key': apiKey },
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+
+          if (res.status === 404) {
+            this.consecutiveFailures = 0;
+            return { status: 'date_mismatch', train: opts.train, message: `No run found for train ${opts.train} on ${opts.runStartDate}` };
+          }
+          if (res.status >= 400 && res.status < 500) {
+            this.recordFailure();
+            return { status: 'unavailable', reason: `HTTP ${res.status}` };
+          }
+          if (!res.ok) {
+            lastErr = `HTTP ${res.status}`;
+            if (attempt < this.maxRetries) continue;
+            this.recordFailure();
+            return { status: 'unavailable', reason: lastErr };
+          }
+
+          let raw: unknown;
+          try {
+            raw = await res.json();
+          } catch {
+            this.recordFailure();
+            return { status: 'unavailable', reason: 'Invalid JSON response' };
+          }
+
+          const fetchedAt = this.nowFn();
+          // Immediately parse into slim LiveLegRecord; raw goes out of scope immediately.
+          const parsed = parseLiveLegRecord(raw, {
+            train: opts.train,
+            runStartDate: opts.runStartDate,
+            transferStation: opts.transferStation,
+            fetchedAt,
+          });
+
+          if (!parsed) {
+            this.recordFailure();
+            return { status: 'unavailable', reason: 'Malformed RailCore payload' };
+          }
+          if ('error' in parsed) {
+            this.consecutiveFailures = 0;
+            return { status: 'not_on_route', train: parsed.train, station: parsed.station };
+          }
+
+          this.consecutiveFailures = 0;
+          this.setCachedStationDay(opts.train, opts.transferStation, parsed.transfer.day);
+          this.setCacheEntry(opts.runStartDate, parsed, opts.transferEventEpoch, fetchedAt);
+          return { status: 'ok', record: parsed, fromCache: false };
+        } catch (err) {
+          clearTimeout(timer);
+          lastErr = err instanceof Error && err.name === 'AbortError' ? 'Timeout' : 'Network error';
+          if (attempt < this.maxRetries) continue;
+          this.recordFailure();
+          return { status: 'unavailable', reason: lastErr };
+        }
+      }
+
+      this.recordFailure();
+      return { status: 'unavailable', reason: lastErr };
+    }).finally(() => {
+      this.inFlight.delete(cacheKey);
     });
 
-  const t = tStop ? pick(tStop, side === 'departure') : undefined;
-  const out: LiveObservation = {
-    provider: 'railcore',
-    train: live.train_number,
-    trainName: live.train_name,
-    runDate: live.journey_date,
-    transferStation: transfer,
-    side,
-    observation: obs,
-    scheduledAt: ms(t?.sched),
-    readable: { observedAt: ist(obs.observedAt), actual: ist(obs.actual), scheduledAtTransfer: ist(ms(t?.sched)) },
-    reportKind,
-    trainStatus: live.status,
-    trackingMode: live.freshness?.state,
-    exceptions: live.cancellation && live.cancellation.status !== 'NOT_CANCELLED' ? [`${live.cancellation.status}: ${live.cancellation.message ?? ''}`] : [],
-    stations,
-  };
-  if (reportStation) out.reportStation = reportStation;
-  if (tStop && t && (tStop.timing_basis === 'predicted' || tStop.timing_basis === 'estimated')) {
-    out.providerForecast = { time: ist(ms(t.exp)), delayMin: isNum(t.delay) ? t.delay : undefined };
+    this.inFlight.set(cacheKey, promise);
+    return promise;
   }
-  return out;
+
+  private recordFailure(): void {
+    this.consecutiveFailures++;
+    if (this.consecutiveFailures >= this.breakerThreshold) {
+      this.breakerOpenUntil = this.nowFn() + this.breakerOpenMs;
+    }
+  }
+
+  /**
+   * Fetch live status for a train at its transfer station with run-date resolution:
+   * 1. Check cached (train, station) -> day to jump straight to D - (day - 1) if known.
+   * 2. Otherwise start with D (the transfer date).
+   * 3. If the call says "no run found" (404 / date_mismatch), try D - 1, then D - 2.
+   * 4. Read transfer.day from the response; if day > 1 and the transfer entry's scheduled IST date
+   *    doesn't match D, refetch with D - (day - 1) and validate.
+   */
+  public async fetchTrainLive(opts: {
+    train: string;
+    transferStation: string;
+    role: 'arrival' | 'departure';
+    tripTransferDateYmd: string;
+    transferEventEpoch: number;
+    runStartDate?: string;
+    bypassCache?: boolean;
+  }): Promise<FetchLiveOutcome> {
+    const D = opts.tripTransferDateYmd;
+    const tried = new Set<string>();
+
+    const cachedDay = this.getCachedStationDay(opts.train, opts.transferStation);
+    const derivedInitial =
+      opts.runStartDate ??
+      (cachedDay && cachedDay > 1 ? shiftDateYmd(D, -(cachedDay - 1)) : D);
+
+    const tryDate = async (date: string): Promise<FetchLiveOutcome> => {
+      tried.add(date);
+      return this.fetchSingleDate({
+        train: opts.train,
+        runStartDate: date,
+        transferStation: opts.transferStation,
+        transferEventEpoch: opts.transferEventEpoch,
+        bypassCache: opts.bypassCache === true,
+      });
+    };
+
+    let current = await tryDate(derivedInitial);
+
+    // If "no run found" (date_mismatch / 404), try D - 1, then D - 2
+    if (current.status === 'date_mismatch' && !opts.runStartDate) {
+      for (const offset of [-1, -2]) {
+        const fallbackDate = shiftDateYmd(D, offset);
+        if (tried.has(fallbackDate)) continue;
+        const attempt = await tryDate(fallbackDate);
+        if (attempt.status !== 'date_mismatch') {
+          current = attempt;
+          break;
+        }
+      }
+    }
+
+    if (current.status !== 'ok') return current;
+
+    const record = current.record;
+    const schedIso = opts.role === 'arrival' ? record.transfer.scheduled_arrival : record.transfer.scheduled_departure;
+    const schedDate = istDateOfIso(schedIso);
+
+    if (!opts.runStartDate && record.transfer.day > 1 && schedDate !== D) {
+      const correctedDate = shiftDateYmd(D, -(record.transfer.day - 1));
+      if (!tried.has(correctedDate)) {
+        const second = await tryDate(correctedDate);
+        if (second.status !== 'ok') return second;
+
+        const secondSchedIso =
+          opts.role === 'arrival'
+            ? second.record.transfer.scheduled_arrival
+            : second.record.transfer.scheduled_departure;
+        const secondSchedDate = istDateOfIso(secondSchedIso);
+        if (secondSchedDate !== D) {
+          return {
+            status: 'date_mismatch',
+            train: opts.train,
+            message: `Train ${opts.train} run starting ${correctedDate} does not reach ${opts.transferStation} on ${D}`,
+          };
+        }
+        return second;
+      }
+    }
+
+    return current;
+  }
 }
 
-export interface RCFetchResult {
-  live: RCLive;
-  quota: { monthRemaining?: number; dayRemaining?: number; minuteRemaining?: number };
-}
-
-/** One HTTP call to RailCore's live endpoint (counts as 1 request; failed requests are free). */
-export async function fetchRailCoreLive(train: string, apiKey: string, date?: string, fetchImpl: typeof fetch = fetch): Promise<RCFetchResult> {
-  if (!/^[0-9A-Za-z -]{3,12}$/.test(train)) throw new Error('Bad train number');
-  if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Bad date, use YYYY-MM-DD');
-  const q = date ? `?date=${date}` : '';
-  const res = await fetchImpl(`${RAILCORE_BASE}/trains/${encodeURIComponent(train)}/live${q}`, {
-    headers: { 'X-RailCore-Key': apiKey, accept: 'application/json' },
-  });
-  const num = (h: string) => {
-    const v = res.headers.get(h);
-    return v === null ? undefined : Number(v);
+export function buildUnavailableObservation(
+  quotaReached: boolean,
+  train: string,
+): { obs: Observation; source: LegSourceInfo; debug: LegDebugSummary } {
+  const reason = quotaReached ? 'live quota reached today' : `Live feed unavailable for Train ${train}`;
+  const source: LegSourceInfo = {
+    dataSource: 'live',
+    estimated: false,
+    unavailable: true,
+    ...(quotaReached ? { quotaReached: true } : {}),
   };
-  const quota = {
-    monthRemaining: num('x-railcore-credits-remaining'),
-    dayRemaining: num('x-railcore-ratelimit-day-remaining'),
-    minuteRemaining: num('x-railcore-ratelimit-remaining'),
+  const debug: LegDebugSummary = {
+    topDelayMin: null,
+    topLastReportedAt: null,
+    freshnessState: null,
+    confidence: null,
+    status: quotaReached ? 'QUOTA_REACHED' : 'UNAVAILABLE',
+    statusText: reason,
+    currentStationCode: null,
+    cancellationStatus: null,
+    fullyCancelled: false,
+    extraReasons: [reason],
   };
-  const body = (await res.json().catch(() => null)) as { success?: boolean; data?: RCLive; error?: { code?: string; message?: string } | string } | null;
-  if (!res.ok || !body?.success || !body.data) {
-    const e = body?.error;
-    const msg = typeof e === 'string' ? e : e ? `${e.code ?? ''} ${e.message ?? ''}`.trim() : res.statusText;
-    throw Object.assign(new Error(`RailCore ${res.status}: ${msg}`), { status: res.status });
-  }
-  return { live: body.data, quota };
+  const obs: Observation = { source, debug };
+  return { obs, source, debug };
 }

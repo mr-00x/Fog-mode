@@ -14,3 +14,4 @@ samconfig.toml.bak
 # research data downloads (large, third-party)
 research/data/
 *.stackdump
+.data/

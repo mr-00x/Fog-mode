@@ -9,7 +9,7 @@
  * Guide: LIVE_DATA_ROUTER.md. Served locally at /dev/live and in AWS at GET /live/{train} (provider/awsLive.ts).
  * Not wired into the checker: trips still use the simulator.
  */
-import { fetchRailCoreLive, railCoreToObservation, type RCLive } from './railcore';
+import { fetchRailCoreLive, railCoreToObservation, type RCLive } from './railcoreLive';
 import { fetchRailRadarLive, railRadarToObservation, type LiveObservation, type RRLive, type Side } from './railradar';
 import { istDate, loadTimetableIndex, timetableToObservation } from './datameet';
 

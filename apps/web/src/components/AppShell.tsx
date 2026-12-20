@@ -1,8 +1,10 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CloudFog, Moon, Sun } from 'lucide-react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useMatch } from 'react-router-dom';
+import type { TripDetailResponse } from '@fog/core';
 import { fetchMeta } from '../lib/api';
+import { useMode } from '../lib/mode';
 import { Badge } from './ui';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -11,6 +13,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     queryFn: fetchMeta,
     staleTime: 60_000,
   });
+  const { dataSource: selectedSource } = useMode();
+  const tripMatch = useMatch('/t/:id');
+  const labMatch = useMatch('/lab');
+  const tripId = tripMatch?.params?.id;
+  const queryClient = useQueryClient();
+  const { data: tripData } = useQuery<TripDetailResponse>({
+    queryKey: ['trip', tripId],
+    enabled: false,
+    initialData: () => (tripId ? queryClient.getQueryData<TripDetailResponse>(['trip', tripId]) : undefined),
+  });
+
+  const isLiveTrip =
+    Boolean(tripId) &&
+    tripData !== undefined &&
+    (tripData.mode ?? (tripData.dataSource === 'live' ? 'live' : 'simulated')) === 'live';
+
+  const isLiveHeader = tripId
+    ? isLiveTrip
+    : labMatch
+      ? false
+      : selectedSource === 'live';
+
+  const activeEngine = tripId
+    ? (tripData?.model ?? tripData?.engine ?? (isLiveTrip ? 'v2' : 'v1'))
+    : isLiveHeader
+      ? 'v2'
+      : 'v1';
+
+  const engineLabel = activeEngine === 'v2' ? 'Engine v2 (fitted)' : 'Engine v1 (handpicked)';
 
   const [dark, setDark] = React.useState<boolean>(() => {
     try {
@@ -62,20 +93,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
               <span className="font-display text-lg">Fog Mode</span>
             </Link>
-            <Badge className="hidden sm:inline-flex border-[hsl(var(--border))] text-muted bg-transparent">
-              Simulated feed · Sample timetable
-            </Badge>
-            {meta ? (
-              <Badge
-                className={
-                  meta.runtime === 'local'
-                    ? 'border-watch/40 bg-watch/10 text-watch'
-                    : 'border-safe/40 bg-safe/10 text-safe'
-                }
-              >
-                {meta.runtime === 'local' ? 'Local AWS emulation · SAM CLI + LocalStack' : 'Running on AWS'}
+            {isLiveHeader ? (
+              <Badge className="border-watch/40 bg-watch/10 text-watch whitespace-normal text-left leading-tight">
+                Live trains (beta) · {engineLabel} · unofficial data, not for safety-critical decisions
               </Badge>
-            ) : null}
+            ) : (
+              <>
+                <Badge className="hidden sm:inline-flex border-[hsl(var(--border))] text-muted bg-transparent whitespace-normal text-left leading-tight">
+                  Simulated feed · {engineLabel} · Sample timetable
+                </Badge>
+                {meta ? (
+                  <Badge
+                    className={
+                      meta.runtime === 'local'
+                        ? 'border-watch/40 bg-watch/10 text-watch'
+                        : 'border-safe/40 bg-safe/10 text-safe'
+                    }
+                  >
+                    {meta.runtime === 'local' ? 'Local AWS emulation · SAM CLI + LocalStack' : 'Running on AWS'}
+                  </Badge>
+                ) : null}
+              </>
+            )}
           </div>
 
           <nav className="flex items-center gap-1" aria-label="Main navigation">
@@ -104,7 +143,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="relative z-10 flex-1 mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">{children}</main>
 
       <footer className="relative z-10 border-t border-[hsl(var(--border))] py-4 px-4 text-center text-xs text-muted">
-        Fog Mode · Simulated train telemetry & sample timetable · AWS Winter Hacks 2026
+        {isLiveHeader
+          ? `Fog Mode · ${engineLabel} · Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.`
+          : `Fog Mode · ${engineLabel} · Simulated train telemetry & sample timetable · AWS Winter Hacks 2026`}
       </footer>
     </div>
   );

@@ -183,7 +183,7 @@ To add a source, implement `LiveSource` in `liveRouter.ts`:
 
 1. Give it a `name`, a `live` flag, `unavailable()`, `fetch()`, `map()` (returning the `LiveObservation` shape) and `cacheKey()`.
 2. Add it to `defaultSources()` and `DEFAULT_ORDER`.
-3. Add a mapping test with a synthetic fixture, as in `railradar.test.ts` and `railcore.test.ts`.
+3. Add a mapping test with a synthetic fixture, as in `railradar.test.ts` and `railcoreLive.test.ts`.
 
 ## 6. Sources: what works (checked 20 Dec 2026)
 
@@ -234,10 +234,10 @@ Check it with `npm run smoke:live -- <ApiUrl>`.
 |---|---|
 | `services/backend/src/provider/liveRouter.ts` | The router: order, failover, timeouts, cache, cooldowns, envelope |
 | `services/backend/src/provider/railradar.ts` | RailRadar call and mapping, plus the shared `LiveObservation` type |
-| `services/backend/src/provider/railcore.ts` | RailCore call and mapping |
+| `services/backend/src/provider/railcoreLive.ts` | RailCore call and mapping for the router (live-mode trips use `railcore.ts`'s `RailCoreClient`) |
 | `services/backend/src/provider/datameet.ts` | Timetable fallback |
 | `scripts/build-timetable-index.ts` | `npm run timetable:index` |
 | `scripts/dev-api.ts` | The `/dev/live` and `/dev/live-health` routes |
 | `services/backend/src/provider/awsLive.ts` | The router in Lambda: Secrets Manager, S3 timetable, DynamoDB shared store, CloudWatch metrics |
 | `scripts/{put-live-secret,deploy-api-live,upload-timetable,smoke-live,amplify-setup,create-budget}.ts` | AWS deploy steps (`DEPLOY_AWS_PROMPT.md`) |
-| `services/backend/src/{liveRouter,railradar,railcore,awsLive}.test.ts` | Tests (synthetic data only) |
+| `services/backend/src/{liveRouter,railradar,railcoreLive,awsLive}.test.ts` | Tests (synthetic data only) |

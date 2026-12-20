@@ -1,8 +1,34 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import { resolve } from 'node:path';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { FOG_TABLE_SCHEMA } from '../packages/core/src/schema';
 
+function loadEnvFile(envPath: string): void {
+  let content: string;
+  try {
+    content = readFileSync(envPath, 'utf8');
+  } catch {
+    return;
+  }
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
 function applyLocalDefaults(): void {
+  loadEnvFile(resolve(process.cwd(), '.env'));
   process.env.AWS_ENDPOINT_URL ??= 'http://localhost:4566';
   process.env.AWS_REGION ??= 'ap-south-1';
   process.env.AWS_ACCESS_KEY_ID ??= 'test';
@@ -67,9 +93,10 @@ async function main() {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Fog Mode local-api-node listening at http://localhost:${PORT}`);
+    const liveStatus = process.env.RAILCORE_API_KEY?.trim() ? 'enabled' : 'disabled (no RAILCORE_API_KEY)';
+    console.log(`Fog Mode API listening at http://localhost:${PORT}`);
     console.log(
-      `Runtime: ${process.env.FOG_RUNTIME} | Endpoint: ${process.env.AWS_ENDPOINT_URL} | Table: ${process.env.TABLE_NAME}`,
+      `Runtime: ${process.env.FOG_RUNTIME} | Simulated (v1): enabled | Live (v2): ${liveStatus} | Endpoint: ${process.env.AWS_ENDPOINT_URL}`,
     );
   });
 }

@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AppShell } from './components/AppShell';
 import { Skeleton } from './components/ui';
+import { ModeProvider } from './lib/mode';
 import { HomePage } from './pages/HomePage';
 import { TripPage } from './pages/TripPage';
 
@@ -31,18 +32,20 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AppShell>
-          <React.Suspense fallback={<LazyFallback />}>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/t/:id" element={<TripPage />} />
-              <Route path="/lab" element={<LabPage />} />
-              <Route path="/how" element={<HowPage />} />
-              <Route path="/about" element={<HowPage />} />
-              <Route path="*" element={<HomePage />} />
-            </Routes>
-          </React.Suspense>
-        </AppShell>
+        <ModeProvider>
+          <AppShell>
+            <React.Suspense fallback={<LazyFallback />}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/t/:id" element={<TripPage />} />
+                <Route path="/lab" element={<LabPage />} />
+                <Route path="/how" element={<HowPage />} />
+                <Route path="/about" element={<HowPage />} />
+                <Route path="*" element={<HomePage />} />
+              </Routes>
+            </React.Suspense>
+          </AppShell>
+        </ModeProvider>
       </BrowserRouter>
       <Toaster position="top-right" richColors />
     </QueryClientProvider>
