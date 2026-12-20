@@ -39,37 +39,30 @@ export function StatusHero({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      <Card className={`p-5 sm:p-6 border ${meta.borderClass}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <div className="flex items-center gap-2 text-xs text-muted">
+      <Card className="relative overflow-hidden">
+        <span className={`absolute inset-y-0 left-0 w-1 bg-current ${meta.colorClass}`} aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-[hsl(var(--border))] px-5 sm:px-6 py-2.5 text-xs text-muted">
+          <div className="flex items-center gap-3">
             {trainA && trainB && station ? (
-              <span className="font-medium text-text tabular-nums">
-                {trainA} → {trainB} · {station}
+              <span className="font-mono text-text">
+                {trainA} → {trainB} at {station}
               </span>
             ) : null}
-            {closed ? (
-              <Badge className="bg-[hsl(var(--border)/0.45)] text-muted border-[hsl(var(--border))]">
-                Monitoring closed
-              </Badge>
-            ) : null}
+            {closed ? <Badge className="border-[hsl(var(--border))] text-muted">Monitoring closed</Badge> : null}
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted tabular-nums">
-            <span>{isLive ? `Live time ${formatIstTime(simNow)} IST` : `Sim time ${formatIstTime(simNow)} IST`}</span>
-            {!isLive && simSpeed ? <span className="opacity-70">({simSpeed}×)</span> : null}
-          </div>
+          <span className="font-mono">
+            {isLive ? 'live' : 'sim'} {formatIstTime(simNow)} IST
+            {!isLive && simSpeed ? <span className="opacity-70"> · {simSpeed}× speed</span> : null}
+          </span>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="grid gap-5 px-5 sm:px-6 py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div className="space-y-2">
-            <div className={`inline-flex items-center gap-2.5 ${meta.colorClass}`}>
-              <span className={`inline-flex h-10 w-10 items-center justify-center rounded-control ${meta.bgClass}`}>
-                <StatusIcon state={state} className="h-6 w-6" />
-              </span>
-              <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-                {implausibleSlack ? 'Check dates' : meta.label}
-              </h1>
-            </div>
-            <p className="text-sm sm:text-base text-text/90 max-w-xl leading-relaxed">
+            <h1 className={`flex items-center gap-2 text-3xl sm:text-4xl font-semibold tracking-tight ${meta.colorClass}`}>
+              <StatusIcon state={state} className="h-7 w-7 shrink-0" />
+              {implausibleSlack ? 'Check dates' : meta.label}
+            </h1>
+            <p className="text-[15px] text-text/90 max-w-xl leading-relaxed">
               {implausibleSlack
                 ? "These trains don't look like a connection on the same day. Check the train numbers and the date."
                 : summarizeStatus(state, assessment)}
@@ -77,16 +70,19 @@ export function StatusHero({
           </div>
 
           {!implausibleSlack ? (
-            <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-1 rounded-control bg-[hsl(var(--border)/0.25)] px-4 py-3 shrink-0">
-              <span className={`text-sm font-semibold ${meta.colorClass}`}>{meta.bandLabel}</span>
-              <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-text">{pct}%</span>
-              {isLive ? (
-                <span className="text-xs font-medium text-muted uppercase tracking-wider">estimate</span>
-              ) : null}
-              <span className="text-xs text-muted tabular-nums">
-                {slackRounded >= 0 ? `+${slackRounded} min slack` : `${slackRounded} min slack`}
-              </span>
-            </div>
+            <dl className="flex gap-6 sm:border-l sm:border-[hsl(var(--border))] sm:pl-6">
+              <div>
+                <dt className="text-xs text-muted">{isLive ? 'Chance it holds (estimate)' : 'Chance it holds'}</dt>
+                <dd className="font-mono text-3xl sm:text-4xl font-semibold text-text">{pct}%</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Slack</dt>
+                <dd className="font-mono text-3xl sm:text-4xl font-semibold text-text">
+                  {slackRounded >= 0 ? `+${slackRounded}` : slackRounded}
+                  <span className="text-base font-normal text-muted"> min</span>
+                </dd>
+              </div>
+            </dl>
           ) : null}
         </div>
       </Card>

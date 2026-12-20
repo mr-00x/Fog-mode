@@ -1,10 +1,10 @@
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowRight, CloudFog, Mail, Play, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Mail } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { CreateTripRequest } from '@fog/core';
-import { Badge, Button, Card, Skeleton, Slider } from '../components/ui';
+import { Button, Card, Skeleton, Slider } from '../components/ui';
 import {
   createTrip,
   fetchMeta,
@@ -126,41 +126,30 @@ export function HomePage() {
 
   return (
     <div className="home-layout">
-      {/* Hero */}
-      <section className="home-intro space-y-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="border-accent/35 bg-accent/10 text-accent">
-            <CloudFog className="h-3.5 w-3.5" aria-hidden="true" />
-            {dataSource === 'live'
-              ? 'Live trains (beta) · Engine v2 (fitted) · unofficial data'
-              : `${meta?.notice ?? 'Simulated feed · Sample timetable'} · Engine v1 (handpicked)`}
-          </Badge>
+      <section className="home-intro space-y-5">
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-text leading-tight max-w-xl">
+          Will you make your connection?
+        </h1>
+        <div className="space-y-3 text-[15px] text-muted max-w-md leading-relaxed">
+          <p>
+            Tell Fog Mode the train you arrive on and the one you need to catch. It checks both every minute, works out
+            the chance you make the change, and warns you once if that chance drops.
+          </p>
+          <p>
+            In fog, delay reports go stale quickly. The older the last report, the wider the uncertainty, and Fog Mode
+            shows that instead of hiding it.
+          </p>
         </div>
 
-        <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight text-text leading-[1.12] max-w-2xl">
-          Know before the fog costs you your connection
-        </h1>
-        <p className="text-sm sm:text-base text-muted max-w-xl leading-relaxed">
-          Enter your incoming and onward trains. Fog Mode tracks simulated delays and ageing reports, fires one calm
-          alert when risk shifts, and lines up the next trains you can still catch.
-        </p>
-
-        <div className="flex flex-wrap items-center gap-3 pt-1">
-          <Button
-            type="button"
-            onClick={handleDemo}
-            disabled={mutation.isPending}
-            className="text-base px-5 py-3"
-          >
-            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-            {mutation.isPending ? 'Starting demo…' : 'Try the fog demo'}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button type="button" onClick={handleDemo} disabled={mutation.isPending}>
+            {mutation.isPending ? 'Starting demo…' : 'Run the fog demo'}
           </Button>
           <Link
             to="/lab"
-            className="inline-flex items-center gap-2 rounded-control border border-[hsl(var(--border))] px-4 py-2.5 min-h-[44px] text-sm font-medium text-text hover:bg-[hsl(var(--border)/0.4)] transition"
+            className="inline-flex items-center min-h-[44px] px-3 text-sm text-text underline underline-offset-4 decoration-[hsl(var(--control-border))] hover:decoration-current"
           >
-            <SlidersHorizontal className="h-4 w-4 text-accent" aria-hidden="true" />
-            Open Scenario Lab (offline)
+            Open the Scenario Lab
           </Link>
         </div>
       </section>
@@ -178,8 +167,8 @@ export function HomePage() {
       <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
           <div>
-            <h2 className="text-lg font-semibold text-text">Watch a custom two-train transfer</h2>
-            <p className="text-xs text-muted">All times in Indian Standard Time (IST).</p>
+            <h2 className="text-lg font-semibold text-text">Your two trains</h2>
+            <p className="text-xs text-muted">All times are Indian Standard Time (IST).</p>
           </div>
           {isLoading ? <Skeleton className="h-6 w-28" /> : null}
         </div>

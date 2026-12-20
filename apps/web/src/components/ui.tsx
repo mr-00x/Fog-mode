@@ -27,11 +27,11 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', ...props }, ref) => {
     const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
       primary:
-        'bg-accent text-[hsl(var(--accent-foreground))] font-semibold hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        'bg-accent text-[hsl(var(--accent-foreground))] font-medium border border-accent hover:opacity-85',
       secondary:
-        'bg-[hsl(var(--border)/0.45)] text-text border border-[hsl(var(--border))] hover:bg-[hsl(var(--border)/0.75)]',
-      ghost: 'text-muted hover:text-text hover:bg-[hsl(var(--border)/0.35)]',
-      danger: 'bg-missed/15 text-missed border border-missed/35 hover:bg-missed/25',
+        'bg-transparent text-text border border-[hsl(var(--control-border))] hover:bg-[hsl(var(--border)/0.6)]',
+      ghost: 'text-muted hover:text-text hover:bg-[hsl(var(--border)/0.5)]',
+      danger: 'bg-transparent text-missed border border-missed/60 hover:bg-missed/10',
     };
     return (
       <button
@@ -52,7 +52,7 @@ export function Badge({ className, ...props }: React.HTMLAttributes<HTMLSpanElem
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-[3px] border px-1.5 py-px text-xs font-medium',
         className,
       )}
       {...props}
@@ -73,10 +73,10 @@ export const Slider = React.forwardRef<
     className={cn('relative flex w-full touch-none select-none items-center py-2 min-h-[44px]', className)}
     {...props}
   >
-    <SliderPrimitive.Track className="relative h-2 w-full grow overflow-hidden rounded-full bg-[hsl(var(--border))]">
+    <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-[1px] bg-[hsl(var(--border))]">
       <SliderPrimitive.Range className="absolute h-full bg-accent" />
     </SliderPrimitive.Track>
-    <SliderPrimitive.Thumb aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]} className="block h-5 w-5 rounded-full border-2 border-accent bg-surface shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
+    <SliderPrimitive.Thumb aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]} className="relative block h-5 w-3 rounded-[2px] border border-accent bg-accent transition-colors after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--surface))]" />
   </SliderPrimitive.Root>
 ));
 Slider.displayName = 'Slider';

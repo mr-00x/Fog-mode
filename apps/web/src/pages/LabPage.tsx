@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { SlidersHorizontal } from 'lucide-react';
 import { assess, DEFAULT_PARAMS, istToEpoch, type Leg } from '@fog/core';
 import { FogTimeline } from '../components/FogTimeline';
 import { FreshnessChips } from '../components/FreshnessChips';
@@ -34,18 +33,15 @@ export default function LabPage() {
   return (
     <div className="space-y-5">
       <div className="space-y-1.5">
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text flex items-center gap-2.5">
-          <SlidersHorizontal className="h-6 w-6 text-accent" aria-hidden="true" />
-          Scenario Lab
-        </h1>
-        <p className="text-sm text-muted max-w-2xl">
-          Explore connection risk offline. Adjust the
-          data-age slider to see how older reports widen uncertainty around your transfer.
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-text">Scenario Lab</h1>
+        <p className="text-[15px] text-muted max-w-2xl leading-relaxed">
+          Runs the risk engine in your browser, no server needed. Keep the delay fixed and push the report age up: the
+          delay estimate stays the same, but the uncertainty widens and the chance of making the change falls.
         </p>
       </div>
 
-      {/* Quick comparison presets */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted mr-1">Try:</span>
         <Button
           variant="secondary"
           onClick={() => {
@@ -56,7 +52,7 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          1. Fresh feed (15m late, 2m old)
+          15 min late, report 2 min old
         </Button>
         <Button
           variant="secondary"
@@ -68,7 +64,7 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          2. Blind feed (15m late, 45m old)
+          15 min late, report 45 min old
         </Button>
         <Button
           variant="secondary"
@@ -80,7 +76,7 @@ export default function LabPage() {
             setGapMin(35);
           }}
         >
-          3. Dense fog crunch
+          Dense fog, 26 min late
         </Button>
       </div>
 

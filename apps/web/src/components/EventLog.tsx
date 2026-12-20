@@ -1,4 +1,4 @@
-import { Bell, History } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import type { TripEvent } from '@fog/core';
 import { formatIstTime, STATUS_META } from '../lib/format';
 import { Badge, Card } from './ui';
@@ -8,8 +8,7 @@ export function EventLog({ events }: { events: TripEvent[] }) {
 
   return (
     <Card className="rounded-none border-x-0 border-b-0 bg-transparent p-4 sm:p-5">
-      <h2 className="text-sm font-semibold text-text mb-3 flex items-center gap-2">
-        <History className="h-4 w-4 text-accent" aria-hidden="true" />
+      <h2 className="text-sm font-semibold text-text mb-3">
         Alert & state timeline
       </h2>
 

@@ -104,11 +104,11 @@ export const STATUS_META: Record<State, StatusStyle> = {
   },
 };
 
-export const QUALITY_META: Record<Quality, { label: string; badgeClass: string }> = {
-  fresh: { label: 'Fresh', badgeClass: 'bg-safe/15 text-safe border-safe/30' },
-  stale: { label: 'Stale', badgeClass: 'bg-watch/15 text-watch border-watch/30' },
-  blind: { label: 'Blind', badgeClass: 'bg-risk/15 text-risk border-risk/30' },
-  none: { label: 'No data', badgeClass: 'bg-missed/15 text-missed border-missed/30' },
+export const QUALITY_META: Record<Quality, { label: string; badgeClass: string; textClass: string }> = {
+  fresh: { label: 'Fresh', badgeClass: 'bg-safe/15 text-safe border-safe/30', textClass: 'text-safe' },
+  stale: { label: 'Stale', badgeClass: 'bg-watch/15 text-watch border-watch/30', textClass: 'text-watch' },
+  blind: { label: 'Blind', badgeClass: 'bg-risk/15 text-risk border-risk/30', textClass: 'text-risk' },
+  none: { label: 'No data', badgeClass: 'bg-missed/15 text-missed border-missed/30', textClass: 'text-missed' },
 };
 
 export function summarizeStatus(state: State, assessment: Assessment): string {

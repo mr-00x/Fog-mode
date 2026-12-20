@@ -5,7 +5,6 @@ import { Link, NavLink, useMatch } from 'react-router-dom';
 import type { TripDetailResponse } from '@fog/core';
 import { fetchMeta } from '../lib/api';
 import { useMode } from '../lib/mode';
-import { Badge } from './ui';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: meta } = useQuery({
@@ -73,47 +72,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [dark]);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `px-3 py-2 rounded-control text-sm font-medium transition min-h-[44px] inline-flex items-center ${
-      isActive ? 'bg-[hsl(var(--border)/0.6)] text-text' : 'text-muted hover:text-text'
+    `px-3 min-h-[44px] inline-flex items-center text-sm transition ${
+      isActive ? 'text-text font-medium shadow-[inset_0_-2px_0_hsl(var(--text))]' : 'text-muted hover:text-text'
     }`;
 
   return (
     <div className="relative min-h-screen flex flex-col">
       <a href="#main-content" className="skip-link">Skip to content</a>
-      <header className="relative z-10 border-b border-[hsl(var(--border))] bg-surface">
-        <div className="page-container py-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <Link to="/" className="flex items-center gap-2 text-text font-semibold tracking-tight min-h-[44px]">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-control bg-accent/15 text-accent">
-                <CloudFog className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span className="font-display text-lg">Fog Mode</span>
+      <header className="relative z-10 border-b border-[hsl(var(--border))]">
+        <div className="page-container flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-0">
+            <Link to="/" className="inline-flex items-center gap-2 min-h-[44px] text-text">
+              <CloudFog className="h-[18px] w-[18px]" aria-hidden="true" />
+              <span className="text-[15px] font-semibold tracking-tight">Fog Mode</span>
             </Link>
-            {isLiveHeader ? (
-              <Badge className="border-watch/40 bg-watch/10 text-watch whitespace-normal text-left leading-tight">
-                Live trains (beta) · {engineLabel} · unofficial data, not for safety-critical decisions
-              </Badge>
-            ) : (
-              <>
-                <Badge className="hidden sm:inline-flex border-[hsl(var(--border))] text-muted bg-transparent whitespace-normal text-left leading-tight">
-                  Simulated feed · {engineLabel} · Sample timetable
-                </Badge>
-                {meta ? (
-                  <Badge
-                    className={
-                      meta.runtime === 'local'
-                        ? 'border-watch/40 bg-watch/10 text-watch'
-                        : 'border-safe/40 bg-safe/10 text-safe'
-                    }
-                  >
-                    {meta.runtime === 'local' ? 'Local AWS emulation · SAM CLI + LocalStack' : 'Running on AWS'}
-                  </Badge>
-                ) : null}
-              </>
-            )}
+            <p className="text-xs text-muted">
+              {isLiveHeader ? (
+                <>
+                  <span className="font-medium text-watch">Live trains (beta)</span> · {engineLabel} · unofficial data, not
+                  for safety-critical decisions
+                </>
+              ) : (
+                <>
+                  Simulated feed · sample timetable · {engineLabel}
+                  {meta ? (
+                    <>
+                      {' · '}
+                      <span className={meta.runtime === 'local' ? 'text-watch' : 'text-safe'}>
+                        {meta.runtime === 'local' ? 'local AWS emulation' : 'running on AWS'}
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              )}
+            </p>
           </div>
 
-          <nav className="flex flex-wrap items-center gap-1" aria-label="Main navigation">
+          <nav className="flex flex-wrap items-center" aria-label="Main navigation">
             <NavLink to="/" end className={navLinkClass}>
               Monitor
             </NavLink>
@@ -126,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setDark((d) => !d)}
-              className="ml-1 inline-flex items-center justify-center h-11 w-11 rounded-control text-muted hover:text-text hover:bg-[hsl(var(--border)/0.4)] transition"
+              className="ml-2 inline-flex items-center justify-center h-11 w-11 rounded-control text-muted hover:text-text hover:bg-[hsl(var(--border)/0.6)] transition"
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={dark ? 'Light mode' : 'Dark mode'}
             >

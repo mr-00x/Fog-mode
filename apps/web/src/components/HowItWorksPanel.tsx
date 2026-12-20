@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Cloud, Cpu, Database, MailCheck } from 'lucide-react';
 import type { FogRuntime } from '@fog/core';
 import { fetchMeta } from '../lib/api';
-import { Badge, Card } from './ui';
+import { Card } from './ui';
 
 interface ServiceRow {
   service: string;
@@ -66,33 +65,33 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
       <Card className="p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-text">AWS Architecture</h2>
-          <Badge className={isLocal ? 'border-watch/40 bg-watch/15 text-watch' : 'border-safe/40 bg-safe/15 text-safe'}>
+          <span className="text-xs text-muted">
             {isLocal ? 'Local AWS emulation · SAM CLI + LocalStack' : 'Running on AWS (ap-south-1)'}
-          </Badge>
+          </span>
         </div>
         <svg viewBox="0 0 740 230" className="w-full h-auto" role="img" aria-label="Fog Mode AWS Architecture">
-          <rect x="12" y="64" width="132" height="76" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--accent))" strokeWidth="1.5" />
+          <rect x="12" y="64" width="132" height="76" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="78" y="96" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">React SPA</text>
           <text x="78" y="116" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">Amplify Hosting</text>
           <text x="78" y="130" textAnchor="middle" fill="hsl(var(--muted))" fontSize="9">(prod target)</text>
 
           <line x1="144" y1="102" x2="188" y2="102" stroke="hsl(var(--muted))" strokeWidth="1.5" />
 
-          <rect x="188" y="64" width="134" height="76" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--border))" strokeWidth="1.5" />
+          <rect x="188" y="64" width="134" height="76" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="255" y="96" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">API Gateway</text>
           <text x="255" y="116" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">HTTP API v2</text>
 
           <line x1="322" y1="102" x2="366" y2="62" stroke="hsl(var(--muted))" strokeWidth="1.5" />
 
-          <rect x="366" y="28" width="152" height="58" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--safe))" strokeWidth="1.5" />
+          <rect x="366" y="28" width="152" height="58" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="442" y="53" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">Lambda · api</text>
           <text x="442" y="71" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">Node 22 · arm64</text>
 
-          <rect x="366" y="102" width="152" height="58" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--watch))" strokeWidth="1.5" />
+          <rect x="366" y="102" width="152" height="58" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="442" y="127" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">Lambda · checker</text>
           <text x="442" y="145" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">@fog/core engine</text>
 
-          <rect x="188" y="168" width="134" height="48" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--watch))" strokeWidth="1.5" strokeDasharray={isLocal ? '4 3' : undefined} />
+          <rect x="188" y="168" width="134" height="48" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" strokeDasharray={isLocal ? '4 3' : undefined} />
           <text x="255" y="190" textAnchor="middle" fill="hsl(var(--text))" fontSize="11.5" fontWeight="600">EventBridge</text>
           <text x="255" y="206" textAnchor="middle" fill="hsl(var(--muted))" fontSize="9.5">rate(1 minute)</text>
 
@@ -102,11 +101,11 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
           <line x1="518" y1="131" x2="566" y2="75" stroke="hsl(var(--muted))" strokeWidth="1.5" />
           <line x1="518" y1="131" x2="566" y2="152" stroke="hsl(var(--muted))" strokeWidth="1.5" />
 
-          <rect x="566" y="26" width="160" height="64" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--border))" strokeWidth="1.5" />
+          <rect x="566" y="26" width="160" height="64" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="646" y="54" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">DynamoDB FogTable</text>
           <text x="646" y="72" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">GSI1 ACTIVE · TTL 7d</text>
 
-          <rect x="566" y="122" width="160" height="64" rx="12" fill="hsl(var(--bg))" stroke="hsl(var(--risk))" strokeWidth="1.5" />
+          <rect x="566" y="122" width="160" height="64" rx="4" fill="hsl(var(--bg))" stroke="hsl(var(--control-border))" strokeWidth="1" />
           <text x="646" y="150" textAnchor="middle" fill="hsl(var(--text))" fontSize="12" fontWeight="600">SNS AlertTopic</text>
           <text x="646" y="168" textAnchor="middle" fill="hsl(var(--muted))" fontSize="10">Email notifications</text>
         </svg>
@@ -121,13 +120,9 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
                 <div className="text-sm font-medium text-text">{item.service}</div>
                 <div className="text-xs text-muted">{item.role}</div>
               </div>
-              <Badge
-                className={`shrink-0 self-start sm:self-center ${
-                  isLocal ? 'border-watch/35 bg-watch/10 text-watch' : 'border-safe/35 bg-safe/10 text-safe'
-                }`}
-              >
+              <span className="shrink-0 font-mono text-xs text-muted sm:text-right">
                 {isLocal ? item.localStatus : item.awsStatus}
-              </Badge>
+              </span>
             </div>
           ))}
         </div>
@@ -135,8 +130,7 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card className="p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-accent" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-text">
             The probability &amp; staleness model
           </h3>
           <p className="text-xs text-muted leading-relaxed">
@@ -147,9 +141,8 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
         </Card>
 
         <Card className="p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-            <MailCheck className="h-4 w-4 text-safe" aria-hidden="true" />
-            Hysteresis &amp; one calm alert
+          <h3 className="text-sm font-semibold text-text">
+            One alert per change (hysteresis)
           </h3>
           <p className="text-xs text-muted leading-relaxed">
             Worsening updates state immediately and notifies once. Recovering requires crossing the threshold plus a
@@ -158,8 +151,7 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
         </Card>
 
         <Card className="p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-            <Database className="h-4 w-4 text-watch" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-text">
             What is simulated
           </h3>
           <p className="text-xs text-muted leading-relaxed">
@@ -170,8 +162,7 @@ export function HowItWorksPanel({ runtime: runtimeProp }: { runtime?: FogRuntime
         </Card>
 
         <Card className="p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-risk" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-text">
             Known limitations
           </h3>
           <p className="text-xs text-muted leading-relaxed">

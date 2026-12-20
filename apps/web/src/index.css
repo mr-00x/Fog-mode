@@ -3,38 +3,40 @@
 @tailwind utilities;
 
 :root {
-  --bg: 214 44% 97%;
+  --bg: 40 14% 96%;
   --surface: 0 0% 100%;
   --fog: 215 27% 78%;
   --fog-alpha: 0.35;
-  --text: 216 48% 11%;
-  --muted: 218 20% 40%;
+  --text: 220 18% 10%;
+  --muted: 220 8% 36%;
   --safe: 161 94% 24%;
   --watch: 32 95% 37%;
   --risk: 17 88% 40%;
   --missed: 0 74% 42%;
-  --accent: 201 96% 32%;
-  --border: 215 25% 82%;
-  --control-border: 218 20% 52%;
-  --accent-foreground: 0 0% 100%;
+  --accent: 220 18% 12%;
+  --accent-foreground: 40 14% 97%;
+  --train-b: 205 85% 36%;
+  --border: 40 8% 84%;
+  --control-border: 220 6% 50%;
   color-scheme: light;
 }
 
 .dark {
-  --bg: 220 49% 8%;
-  --surface: 220 43% 12%;
+  --bg: 220 10% 7%;
+  --surface: 220 9% 10%;
   --fog: 215 27% 65%;
   --fog-alpha: 0.2;
-  --text: 216 45% 94%;
-  --muted: 217 21% 65%;
+  --text: 40 12% 91%;
+  --muted: 220 5% 64%;
   --safe: 158 64% 52%;
   --watch: 43 96% 56%;
   --risk: 27 96% 61%;
   --missed: 0 91% 71%;
-  --accent: 199 95% 74%;
-  --border: 218 30% 26%;
-  --control-border: 217 21% 54%;
-  --accent-foreground: 213 67% 7%;
+  --accent: 40 12% 91%;
+  --accent-foreground: 220 10% 8%;
+  --train-b: 199 80% 68%;
+  --border: 220 6% 19%;
+  --control-border: 220 5% 46%;
   color-scheme: dark;
 }
 
@@ -53,6 +55,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Train numbers, clock times and percentages: fixed-width, like a departure board. */
+.font-mono {
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.01em;
 }
 
 

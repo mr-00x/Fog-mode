@@ -12,7 +12,7 @@ import { FreshnessChips } from '../components/FreshnessChips';
 import { HowItWorksPanel } from '../components/HowItWorksPanel';
 import { ReasonsList } from '../components/ReasonsList';
 import { StatusHero } from '../components/StatusHero';
-import { Badge, Button, Card, Slider, Skeleton } from '../components/ui';
+import { Button, Card, Slider, Skeleton } from '../components/ui';
 import {
   ApiError,
   closeTrip,
@@ -151,7 +151,7 @@ export function TripPage() {
     return (
       <Card className="p-6 text-center space-y-4">
         <AlertTriangle className="h-8 w-8 text-risk mx-auto" aria-hidden="true" />
-        <h1 className="font-display text-2xl font-semibold text-text">
+        <h1 className="text-2xl font-semibold text-text">
           {isNotFound ? 'Trip not found' : 'Unable to load trip'}
         </h1>
         <p className="text-sm text-muted max-w-md mx-auto">
@@ -315,11 +315,12 @@ export function TripPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge className="border-accent/35 bg-accent/10 text-accent font-medium">
+          <span className="font-medium text-text">
             {isLive
               ? `Live · ${(model ?? data.engine ?? 'v2') === 'v2' ? 'v2 (fitted)' : 'v1 (handpicked)'}`
               : `Simulated · ${(model ?? data.engine ?? 'v1') === 'v2' ? 'v2 (fitted)' : 'v1 (handpicked)'}`}
-          </Badge>
+          </span>
+          <span aria-hidden="true">·</span>
           <span>
             Alerts: in-app ✓ {trip.email ? `· email (${trip.email}) pending confirmation` : ''}
           </span>
