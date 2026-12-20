@@ -7,7 +7,7 @@ You ask where train X is, relative to station S. The router asks its sources in 
 > **Status (20 Dec 2026):**
 >
 > - Locally: `GET /dev/live/<train>` through `npm run dev:api`.
-> - In AWS (branch `aws-deploy`): `GET /live/<train>` on the deployed API, same parameters except `sources`, same envelope. See "Running in AWS" below and `DEPLOY_AWS_PROMPT.md`.
+> - In AWS (branch `v2`): `GET /live/<train>` on the deployed API, same parameters except `sources`, same envelope. See "Running in AWS" below and `DEPLOY_AWS_PROMPT.md`.
 > - The checker still uses the simulator for trips.
 
 ## 1. Setup (once)

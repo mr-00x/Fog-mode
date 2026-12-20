@@ -1,6 +1,6 @@
 # Prompt: deploy Fog Mode to AWS, from git clone to a working site
 
-Copy everything below the line into the deploying agent. It is self-contained: every command, expected output and fix is written out. The code is already written and tested on branch `aws-deploy`. The agent only deploys.
+Copy everything below the line into the deploying agent. It is self-contained: every command, expected output and fix is written out. The code is already written and tested on branch `v2`. The agent only deploys.
 
 ---
 
@@ -32,7 +32,7 @@ Expected cost: well under $10 of the team's $100 credits. Secrets Manager costs 
 3. **Never edit** `packages/core/src/engine.ts` or `packages/core/src/engine.test.ts`.
 4. **Region is always `ap-south-1`.** Every `aws` command below either passes `--region ap-south-1` or runs through a script that does.
 5. **Do not call `/live/...` in a loop.** The RailRadar free quota is 500 calls a month for the whole team, and RailCore allows 100 a day. The smoke test makes at most one real upstream call. Run it at most 3 times in total.
-6. **Work on branch `aws-deploy`.** Do not merge into `main` or any other branch.
+6. **Work on branch `v2`.** Do not merge into `main` or any other branch.
 7. If any step's result differs from "Expected", look it up in the troubleshooting table (section 6). If it isn't there, **stop and report** the exact command and output to the human. Don't guess.
 
 ## 2. Ask the human for these first (one message, then wait)
@@ -100,12 +100,12 @@ Then, in both cases:
 
 ```bash
 git fetch origin
-git switch aws-deploy
-git pull --ff-only origin aws-deploy
-git log --oneline -1
+git switch v2
+git pull --ff-only origin v2
+git log --oneline -5
 ```
 
-Expected: you are on `aws-deploy`, and the last commit message starts with `Deploy live-data router to AWS`, or is a later commit on that branch.
+Expected: you are on `v2`, and one of the listed commits is `Deploy live-data router to AWS: Secrets Manager, S3, CloudWatch, X-Ray`.
 
 ### Step 4: the .env file
 
@@ -360,7 +360,7 @@ If you had to change a tracked file because of the troubleshooting table, commit
 ```bash
 git add <that file>
 git commit -m "Fix <what> for AWS deploy"
-git push origin aws-deploy
+git push origin v2
 ```
 
 **Never** `git add -A` or `git add .`, and never push with `--force`.
@@ -415,7 +415,7 @@ Waiting on you:
 | deploy → `is in ROLLBACK_COMPLETE state and can not be updated` | First create failed earlier | **Stop and ask the human**; the stack must be deleted, and you may not do that |
 | deploy → `AccessDenied` / `not authorized to perform: iam:CreateRole` | The identity lacks permissions | Ask the human for AdministratorAccess (step 2 message) |
 | `live:secret` → `AccessDeniedException` | No Secrets Manager rights | Same as above |
-| `timetable:upload` → `Stack 'fog-mode' has no output 'TimetableBucketName'` | Old template deployed | Re-run step 10 on branch `aws-deploy` |
+| `timetable:upload` → `Stack 'fog-mode' has no output 'TimetableBucketName'` | Old template deployed | Re-run step 10 on branch `v2` |
 | `smoke:live` 502 with `railradar:skipped` `RAILRADAR_API_KEY not set` | Secret missing, or the Lambda started before the secret existed | Re-run step 8, wait 1 minute, run `smoke:live` again (counts toward the 3-run limit) |
 | `smoke:live` attempts show `failed:401` | Wrong key in `.env` | Ask the human for the correct key, fix `.env`, re-run step 8. The source then rests 10 minutes: wait 10 minutes before testing again. |
 | `smoke:live` attempts show `failed:429` or `skipped` `daily call cap reached` | Quota or daily cap used up | Normal protection. RailCore or the timetable should still answer; report it. Do not raise the caps. |
@@ -432,7 +432,7 @@ Waiting on you:
 
 ## 7. Re-deploying later
 
-After pulling new commits on `aws-deploy`, run steps 6, 10 and 14 (and step 15's `npm run deploy:web` if the frontend changed). Steps 8, 9, 11, 12 and 16 are one-time; re-run step 8 only when the API keys change.
+After pulling new commits on `v2`, run steps 6, 10 and 14 (and step 15's `npm run deploy:web` if the frontend changed). Steps 8, 9, 11, 12 and 16 are one-time; re-run step 8 only when the API keys change.
 
 ## 8. Things you must not do
 
