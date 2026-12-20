@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowRight, CloudFog, Mail, Play, Sparkles } from 'lucide-react';
+import { ArrowRight, CloudFog, Mail, Play, SlidersHorizontal } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { CreateTripRequest } from '@fog/core';
@@ -125,9 +125,9 @@ export function HomePage() {
   const onwardTrains = meta?.trains.filter((t) => t.role === 'ONWARD') ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="home-layout">
       {/* Hero */}
-      <section className="space-y-4">
+      <section className="home-intro space-y-6">
         <div className="flex flex-wrap items-center gap-2">
           <Badge className="border-accent/35 bg-accent/10 text-accent">
             <CloudFog className="h-3.5 w-3.5" aria-hidden="true" />
@@ -137,11 +137,11 @@ export function HomePage() {
           </Badge>
         </div>
 
-        <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-text leading-[1.12] max-w-2xl">
+        <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight text-text leading-[1.12] max-w-2xl">
           Know before the fog costs you your connection
         </h1>
         <p className="text-sm sm:text-base text-muted max-w-xl leading-relaxed">
-          Enter your incoming and onward trains. Fog Mode tracks live delay drift and data staleness, fires one calm
+          Enter your incoming and onward trains. Fog Mode tracks simulated delays and ageing reports, fires one calm
           alert when risk shifts, and lines up the next trains you can still catch.
         </p>
 
@@ -150,7 +150,7 @@ export function HomePage() {
             type="button"
             onClick={handleDemo}
             disabled={mutation.isPending}
-            className="text-base px-5 py-3 shadow-lg shadow-accent/15"
+            className="text-base px-5 py-3"
           >
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
             {mutation.isPending ? 'Starting demo…' : 'Try the fog demo'}
@@ -159,7 +159,7 @@ export function HomePage() {
             to="/lab"
             className="inline-flex items-center gap-2 rounded-control border border-[hsl(var(--border))] px-4 py-2.5 min-h-[44px] text-sm font-medium text-text hover:bg-[hsl(var(--border)/0.4)] transition"
           >
-            <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+            <SlidersHorizontal className="h-4 w-4 text-accent" aria-hidden="true" />
             Open Scenario Lab (offline)
           </Link>
         </div>
@@ -179,19 +179,21 @@ export function HomePage() {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
           <div>
             <h2 className="text-lg font-semibold text-text">Watch a custom two-train transfer</h2>
-            <p className="text-xs text-muted">All times in IST (Asia/Kolkata). Stored in UTC epoch ms.</p>
+            <p className="text-xs text-muted">All times in Indian Standard Time (IST).</p>
           </div>
           {isLoading ? <Skeleton className="h-6 w-28" /> : null}
         </div>
 
+        {mutation.isError ? <p role="alert" className="mb-4 text-sm text-missed">{mutation.error instanceof Error ? mutation.error.message : 'Could not create trip. Please try again.'}</p> : null}
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Data source toggle — always visible; default is Simulated demo */}
           <div className="space-y-2">
-            <span className="text-xs font-medium text-muted">Data source</span>
-            <div className="flex flex-wrap gap-2">
+            <span id="data-source-label" className="text-xs font-medium text-muted">Data source</span>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="data-source-label">
               <button
                 type="button"
                 onClick={() => setDataSource('sim')}
+                aria-pressed={dataSource === 'sim'}
                 className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                   dataSource === 'sim'
                     ? 'border-accent bg-accent/15 text-accent'
@@ -204,6 +206,7 @@ export function HomePage() {
                 type="button"
                 disabled={Boolean(meta && !liveEnabled)}
                 onClick={() => setDataSource('live')}
+                aria-pressed={dataSource === 'live'}
                 className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                   meta && !liveEnabled
                     ? 'border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] text-muted opacity-55 cursor-not-allowed'
@@ -216,11 +219,11 @@ export function HomePage() {
               </button>
             </div>
             {meta && !liveEnabled ? (
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 Live feed needs a RailCore key on the server
               </p>
             ) : dataSource === 'live' ? (
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 Uses RailCore live status and fitted model v2. Never silently falls back to simulated data if unavailable.
               </p>
             ) : null}
@@ -282,12 +285,12 @@ export function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] p-3.5 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Train 1 · Feeder arriving</div>
+            <div className="border-t border-[hsl(var(--border))] pt-4 space-y-3">
+              <div className="text-sm font-semibold text-muted">Train 1 · Feeder arriving</div>
               <label className="block space-y-1">
                 <span className="text-xs text-muted">Train number (3–6 digits)</span>
                 <input
-                  list="feeder-trains"
+                  list="feeder-trains" inputMode="numeric" name="trainA"
                   value={trainA}
                   onChange={(e) => setTrainA(e.target.value)}
                   pattern="\d{3,6}"
@@ -328,12 +331,12 @@ export function HomePage() {
               )}
             </div>
 
-            <div className="rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.35)] p-3.5 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Train 2 · Onward departing</div>
+            <div className="border-t border-[hsl(var(--border))] pt-4 space-y-3">
+              <div className="text-sm font-semibold text-muted">Train 2 · Onward departing</div>
               <label className="block space-y-1">
                 <span className="text-xs text-muted">Train number (3–6 digits)</span>
                 <input
-                  list="onward-trains"
+                  list="onward-trains" inputMode="numeric" name="trainB"
                   value={trainB}
                   onChange={(e) => setTrainB(e.target.value)}
                   pattern="\d{3,6}"
@@ -389,6 +392,7 @@ export function HomePage() {
                     key={p.value}
                     type="button"
                     onClick={() => setTransferMin(p.value)}
+                    aria-pressed={active}
                     className={`min-h-[44px] rounded-control px-3.5 text-xs font-medium border transition ${
                       active
                         ? 'border-accent bg-accent/15 text-accent'
@@ -418,7 +422,7 @@ export function HomePage() {
                   onValueChange={([v]) => setFog(v)}
                   aria-label="Fog density multiplier"
                 />
-                <div className="flex justify-between text-[11px] text-muted">
+                <div className="flex justify-between text-xs text-muted">
                   <span>0.5× Clear</span>
                   <span>1.0× Normal</span>
                   <span>2.0× Severe fog</span>
@@ -463,13 +467,13 @@ export function HomePage() {
               Email alert (optional · SNS)
             </span>
             <input
-              type="email"
+              type="email" name="email" autoComplete="email" spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
               className="w-full min-h-[44px] rounded-control border border-[hsl(var(--border))] bg-[hsl(var(--bg)/0.65)] px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-accent/50"
             />
-            <span className="block text-[11px] text-muted">
+            <span className="block text-xs text-muted">
               Amazon SNS sends a confirmation email first—click confirm to receive alerts. In-app alerts always work.
             </span>
           </label>
@@ -479,7 +483,7 @@ export function HomePage() {
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
           {dataSource === 'live' && (
-            <p className="text-[11px] text-muted pt-1">
+            <p className="text-xs text-muted pt-1">
               Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.
             </p>
           )}
@@ -488,13 +492,13 @@ export function HomePage() {
 
       {recentTrips.length > 0 && (
         <section className="space-y-2.5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Recent watched trips</h2>
+          <h2 className="text-sm font-semibold text-muted">Recent watched trips</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {recentTrips.map((t) => (
               <Link
                 key={t.tripId}
                 to={`/t/${t.tripId}`}
-                className="rounded-control border border-[hsl(var(--border))] bg-surface/75 px-3.5 py-3 min-h-[44px] flex items-center justify-between text-sm text-text hover:border-accent/50 transition"
+                className="rounded-control border border-[hsl(var(--border))] bg-surface px-3.5 py-3 min-h-[44px] flex items-center justify-between text-sm text-text hover:border-accent/50 transition"
               >
                 <span className="font-medium truncate">{t.label}</span>
                 <ArrowRight className="h-4 w-4 text-muted shrink-0" aria-hidden="true" />

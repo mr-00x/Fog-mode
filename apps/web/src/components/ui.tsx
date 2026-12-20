@@ -11,7 +11,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        'rounded-card border border-[hsl(var(--border))] bg-surface/90 backdrop-blur-md shadow-sm',
+        'rounded-card border border-[hsl(var(--border))] bg-surface',
         className,
       )}
       {...props}
@@ -27,7 +27,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', ...props }, ref) => {
     const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
       primary:
-        'bg-accent text-[#06121E] font-semibold hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        'bg-accent text-[hsl(var(--accent-foreground))] font-semibold hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
       secondary:
         'bg-[hsl(var(--border)/0.45)] text-text border border-[hsl(var(--border))] hover:bg-[hsl(var(--border)/0.75)]',
       ghost: 'text-muted hover:text-text hover:bg-[hsl(var(--border)/0.35)]',
@@ -76,7 +76,7 @@ export const Slider = React.forwardRef<
     <SliderPrimitive.Track className="relative h-2 w-full grow overflow-hidden rounded-full bg-[hsl(var(--border))]">
       <SliderPrimitive.Range className="absolute h-full bg-accent" />
     </SliderPrimitive.Track>
-    <SliderPrimitive.Thumb className="block h-5 w-5 rounded-full border-2 border-accent bg-surface shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
+    <SliderPrimitive.Thumb aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]} className="block h-5 w-5 rounded-full border-2 border-accent bg-surface shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
   </SliderPrimitive.Root>
 ));
 Slider.displayName = 'Slider';

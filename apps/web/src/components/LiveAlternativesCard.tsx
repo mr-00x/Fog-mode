@@ -48,7 +48,7 @@ export function LiveAlternativesCard({ alternatives, note }: LiveAlternativesCar
                     <span className="text-sm font-semibold text-text tabular-nums">{alt.train_number}</span>
                     <span className="text-xs text-text/90">{alt.train_name}</span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted">
                     {alt.destination_station_name ? <span>To {alt.destination_station_name}</span> : null}
                     {platform ? <span className="tabular-nums">{platform}</span> : null}
                     {alt.ageMin !== null ? (
@@ -64,7 +64,7 @@ export function LiveAlternativesCard({ alternatives, note }: LiveAlternativesCar
                   <div className="text-sm font-semibold text-text">
                     {estTime} IST
                   </div>
-                  <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted">
+                  <div className="flex items-center justify-end gap-1.5 text-xs text-muted">
                     {schedTime && schedTime !== estTime ? <span>sched {schedTime}</span> : null}
                     {delayLabel ? (
                       <span className={delay && delay > 0 ? 'text-watch font-medium' : 'text-safe'}>
@@ -79,7 +79,7 @@ export function LiveAlternativesCard({ alternatives, note }: LiveAlternativesCar
         </div>
       )}
 
-      <p className="text-[11px] text-muted">
+      <p className="text-xs text-muted">
         Station board times are RailCore estimates (no catch probability computed from the board).
       </p>
     </Card>

@@ -81,7 +81,7 @@ export function StatusHero({
               <span className={`text-sm font-semibold ${meta.colorClass}`}>{meta.bandLabel}</span>
               <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-text">{pct}%</span>
               {isLive ? (
-                <span className="text-[11px] font-medium text-muted uppercase tracking-wider">estimate</span>
+                <span className="text-xs font-medium text-muted uppercase tracking-wider">estimate</span>
               ) : null}
               <span className="text-xs text-muted tabular-nums">
                 {slackRounded >= 0 ? `+${slackRounded} min slack` : `${slackRounded} min slack`}

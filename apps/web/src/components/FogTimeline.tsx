@@ -73,9 +73,11 @@ export function FogTimeline({
         </div>
       </div>
 
+      <p className="mb-2 text-xs text-muted sm:hidden">Scroll the timeline horizontally to see both trains.</p>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Connection timeline; scroll horizontally on small screens">
       <svg
         viewBox="0 0 640 190"
-        className="w-full h-auto overflow-visible"
+        className="w-full min-w-[560px] h-auto"
         role="img"
         aria-label="Timeline comparing Train 1 predicted arrival, transfer window, and Train 2 predicted departure with uncertainty bands"
       >
@@ -189,6 +191,7 @@ export function FogTimeline({
           Dep {formatIstTime(dep)}
         </text>
       </svg>
+      </div>
     </Card>
   );
 }

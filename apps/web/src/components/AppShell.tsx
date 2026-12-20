@@ -79,14 +79,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative min-h-screen flex flex-col">
-      <div className="fog-backdrop" aria-hidden="true">
-        <div className="fog-layer w-[460px] h-[460px] -top-28 -left-24" />
-        <div className="fog-layer fog-layer-2 w-[540px] h-[420px] top-1/3 -right-32" />
-      </div>
-
-      <header className="relative z-10 border-b border-[hsl(var(--border))] bg-surface/75 backdrop-blur-md">
-        <div className="mx-auto max-w-4xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+      <a href="#main-content" className="skip-link">Skip to content</a>
+      <header className="relative z-10 border-b border-[hsl(var(--border))] bg-surface">
+        <div className="page-container py-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <Link to="/" className="flex items-center gap-2 text-text font-semibold tracking-tight min-h-[44px]">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-control bg-accent/15 text-accent">
                 <CloudFog className="h-4 w-4" aria-hidden="true" />
@@ -117,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          <nav className="flex items-center gap-1" aria-label="Main navigation">
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Main navigation">
             <NavLink to="/" end className={navLinkClass}>
               Monitor
             </NavLink>
@@ -140,7 +136,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">{children}</main>
+      <main id="main-content" tabIndex={-1} className="page-container relative z-10 flex-1 py-8 sm:py-12">{children}</main>
 
       <footer className="relative z-10 border-t border-[hsl(var(--border))] py-4 px-4 text-center text-xs text-muted">
         {isLiveHeader

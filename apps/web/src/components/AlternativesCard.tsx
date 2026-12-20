@@ -6,7 +6,7 @@ import { Badge, Card } from './ui';
 export function AlternativesCard({ alternatives }: { alternatives: Alternative[] }) {
   return (
     <Card className="p-4 sm:p-5">
-      <div className="flex items-center justify-between gap-2 mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="text-sm font-semibold text-text flex items-center gap-2">
           <TrainFront className="h-4 w-4 text-accent" aria-hidden="true" />
           Next you could take
@@ -19,7 +19,7 @@ export function AlternativesCard({ alternatives }: { alternatives: Alternative[]
           No safe alternative found. Ask station staff.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5">
           {alternatives.map((alt) => {
             const qm = QUALITY_META[alt.quality];
             const pct = Math.round(alt.prob * 100);
@@ -32,7 +32,7 @@ export function AlternativesCard({ alternatives }: { alternatives: Alternative[]
                   <div className="text-sm font-semibold text-text leading-snug">{alt.label}</div>
                   <Badge className={qm.badgeClass}>{qm.label}</Badge>
                 </div>
-                <div className="flex items-center justify-between text-xs text-muted tabular-nums pt-1 border-t border-[hsl(var(--border)/0.6)]">
+                <div className="flex flex-wrap gap-3 items-center justify-between text-xs text-muted tabular-nums pt-1 border-t border-[hsl(var(--border)/0.6)]">
                   <span>
                     Dep <strong className="text-text">{formatIstTime(alt.predictedDeparture)}</strong> IST
                   </span>

@@ -134,7 +134,7 @@ export function TripPage() {
 
   if (tripQuery.isLoading) {
     return (
-      <div className="space-y-4">
+      <div role="status" aria-label="Loading trip" className="space-y-4">
         <Skeleton className="h-36 w-full" />
         <Skeleton className="h-48 w-full" />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -146,7 +146,7 @@ export function TripPage() {
     );
   }
 
-  if (tripQuery.isError) {
+  if (tripQuery.isError && !tripQuery.data) {
     const isNotFound = tripQuery.error.status === 404;
     return (
       <Card className="p-6 text-center space-y-4">
@@ -202,6 +202,7 @@ export function TripPage() {
 
   return (
     <div className="space-y-4">
+      {tripQuery.isError && <p role="status" className="text-sm text-watch">Could not update this trip. Showing the last received status. Try Refresh now.</p>}
       {offline && (
         <Card className="p-3.5 border-watch/45 bg-watch/15 flex items-center gap-2.5 text-sm text-text">
           <WifiOff className="h-4 w-4 text-watch shrink-0" aria-hidden="true" />
@@ -210,7 +211,7 @@ export function TripPage() {
       )}
 
       {bannerAlert && (
-        <Card className="p-3.5 border-risk/50 bg-risk/15 flex items-center justify-between gap-3">
+        <Card role="status" className="p-3.5 border-risk/50 bg-risk/15 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-sm text-text">
             <BellRing className="h-4 w-4 text-risk shrink-0" aria-hidden="true" />
             <span>{bannerAlert}</span>
@@ -254,7 +255,7 @@ export function TripPage() {
           </div>
         </div>
         {isLive && (cooldownSec > 0 || justUpdated) ? (
-          <p className="text-right text-[11px] text-muted tabular-nums">
+          <p className="text-right text-xs text-muted tabular-nums">
             {cooldownSec > 0
               ? `Updated just now. Live data refreshes at most every 2 minutes. Next refresh in ${formatCountdown(cooldownSec)}`
               : 'Updated just now'}
@@ -351,7 +352,7 @@ export function TripPage() {
             <span className="font-semibold text-muted">Disabled</span>
           </div>
           <Slider min={0.5} max={2} step={0.1} value={[trip.fog]} disabled aria-label="Fog density multiplier disabled" />
-          <p className="text-[11px] text-muted">Fog density is not used by the fitted model</p>
+          <p className="text-xs text-muted">Fog density is not used by the fitted model</p>
         </Card>
       )}
 
@@ -426,7 +427,7 @@ export function TripPage() {
       </Card>
 
       {isLive && (
-        <p className="text-center text-[11px] text-muted pt-2">
+        <p className="text-center text-xs text-muted pt-2">
           Train data from RailCore (unofficial). May be delayed or wrong. Not for safety-critical decisions.
         </p>
       )}
